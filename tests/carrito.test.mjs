@@ -1,4 +1,3 @@
-
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -44,36 +43,20 @@ test("la carga del carrito actualiza Redux", () => {
 
   const fulfilled = carritoReducer(
     pending,
-    cargarCarrito.fulfilled(
-      carrito,
-      "carga-1",
-      undefined,
-    ),
+    cargarCarrito.fulfilled(carrito, "carga-1", undefined),
   );
 
   assert.equal(fulfilled.status, "succeeded");
-  assert.equal(
-    selectCantidadCarrito({ carrito: fulfilled }),
-    1,
-  );
+  assert.equal(selectCantidadCarrito({ carrito: fulfilled }), 1);
   assert.deepEqual(fulfilled.carrito, carrito);
 });
 
 test("detecta un horario que ya está en el carrito", () => {
-  assert.equal(
-    turnoEstaEnCarrito(carrito, 10, "2030-01-10T09:00:00"),
-    true,
-  );
+  assert.equal(turnoEstaEnCarrito(carrito, 10, "2030-01-10T09:00:00"), true);
 
-  assert.equal(
-    turnoEstaEnCarrito(carrito, 10, "2030-01-10T10:00:00"),
-    false,
-  );
+  assert.equal(turnoEstaEnCarrito(carrito, 10, "2030-01-10T10:00:00"), false);
 
-  assert.equal(
-    turnoEstaEnCarrito(null, 10, "2030-01-10T09:00:00"),
-    false,
-  );
+  assert.equal(turnoEstaEnCarrito(null, 10, "2030-01-10T09:00:00"), false);
 });
 
 test("agregar un turno actualiza los datos", () => {
@@ -84,11 +67,7 @@ test("agregar un turno actualiza los datos", () => {
 
   const fulfilled = carritoReducer(
     pending,
-    agregarItemCarrito.fulfilled(
-      carrito,
-      "agregar-1",
-      {},
-    ),
+    agregarItemCarrito.fulfilled(carrito, "agregar-1", {}),
   );
 
   assert.equal(fulfilled.carrito.items.length, 1);
@@ -103,18 +82,11 @@ test("quitar un turno deja el carrito vacío", () => {
 
   const fulfilled = carritoReducer(
     pending,
-    quitarItemCarrito.fulfilled(
-      { ...carrito, items: [] },
-      "quitar-1",
-      25,
-    ),
+    quitarItemCarrito.fulfilled({ ...carrito, items: [] }, "quitar-1", 25),
   );
 
   assert.equal(fulfilled.carrito.items.length, 0);
-  assert.equal(
-    selectCantidadCarrito({ carrito: fulfilled }),
-    0,
-  );
+  assert.equal(selectCantidadCarrito({ carrito: fulfilled }), 0);
 });
 
 test("limpiarCarrito elimina el estado anterior", () => {
@@ -125,17 +97,10 @@ test("limpiarCarrito elimina el estado anterior", () => {
 
   const loaded = carritoReducer(
     pending,
-    cargarCarrito.fulfilled(
-      carrito,
-      "carga-2",
-      undefined,
-    ),
+    cargarCarrito.fulfilled(carrito, "carga-2", undefined),
   );
 
-  const cleared = carritoReducer(
-    loaded,
-    limpiarCarrito(),
-  );
+  const cleared = carritoReducer(loaded, limpiarCarrito());
 
   assert.equal(cleared.carrito, null);
   assert.equal(cleared.status, "idle");

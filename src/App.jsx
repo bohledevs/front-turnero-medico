@@ -63,10 +63,10 @@ export default function App() {
         <Route path="favoritos" element={<Favorites />} />
         <Route path="ingresar" element={<Login />} />
         <Route path="registro" element={<Register />} />
-        
+
         <Route element={<ProtectedRoute roles={["PACIENTE"]} />}>
-        <Route path="mis-turnos" element={<Appointments />} />
-        <Route path="carrito" element={<Cart />} />
+          <Route path="mis-turnos" element={<Appointments />} />
+          <Route path="carrito" element={<Cart />} />
         </Route>
 
         <Route element={<ProtectedRoute roles={["MEDICO", "ADMIN"]} />}>
