@@ -174,32 +174,40 @@ test("alta de médico: foto HTTPS y descripción; validaciones y email duplicado
   expect(medico.token).toBeTruthy();
 });
 
-// Bug conocido del back: el registro de pacientes exige un DNI de 7 u 8
-// dígitos, pero POST /admin/doctores usa dto/admin/DoctorCreateRequest, que
-// solo pide @NotBlank @Size(max = 20). Esta prueba describe lo correcto y está
-// marcada como falla esperada: cuando el back lo corrija, Playwright avisa
-// ("expected to fail") para quitar el test.fail.
-test("alta de médico: rechaza un DNI que no tiene 7 u 8 dígitos", async ({
+// Mismas reglas que el registro de pacientes y que el formulario del front.
+test("alta de médico: DNI de 7 u 8 dígitos y teléfono de 6 a 20 dígitos", async ({
   admin,
   escenario,
 }) => {
-  test.fail(true, "Bug del back: /admin/doctores no valida el formato del DNI");
   const u = uid();
-  const resp = await llamar("/admin/doctores", {
-    method: "POST",
-    token: admin.token,
-    body: {
-      dni: "DNI-" + u,
-      nombre: "Sin",
-      apellido: "Formato",
-      email: "dni.invalido." + u.toLowerCase() + "@turnera.test",
-      password: "ClaveSegura2026",
-      matriculaNacional: "E2E-DNI-" + u,
-      especialidadId: escenario.especialidad.id,
-    },
-  });
-  esperarStatus(resp, 400);
-  expect(Object.keys(resp.data.fieldErrors)).toContain("dni");
+  const datos = {
+    nombre: "Sin",
+    apellido: "Formato",
+    email: "dni.invalido." + u.toLowerCase() + "@turnera.test",
+    password: "ClaveSegura2026",
+    matriculaNacional: "E2E-DNI-" + u,
+    especialidadId: escenario.especialidad.id,
+  };
+  for (const dni of ["1", "DNI-" + u, "123456789"]) {
+    const resp = await llamar("/admin/doctores", {
+      method: "POST",
+      token: admin.token,
+      body: { ...datos, dni, telefono: "11-4455" },
+    });
+    esperarStatus(resp, 400);
+    expect(resp.data.fieldErrors).toMatchObject({
+      dni: "El DNI debe tener 7 u 8 dígitos numéricos",
+      telefono: "El teléfono debe tener entre 6 y 20 dígitos numéricos",
+    });
+  }
+  esperarStatus(
+    await llamar("/admin/doctores", {
+      method: "POST",
+      token: admin.token,
+      body: { ...datos, dni: nuevoDni(), telefono: null },
+    }),
+    201,
+  );
 });
 
 test("agenda semanal: valida las franjas y genera la disponibilidad del día", async ({

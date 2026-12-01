@@ -6,6 +6,8 @@ Las pruebas de `e2e/` recorren la aplicación completa: navegador → front comp
 
 En GitHub Actions corren solas en cada push y en cada PR (workflow **E2E con el back real**, `.github/workflows/e2e.yml`). El reporte de Playwright queda como artefacto `reporte-playwright` de la ejecución.
 
+El workflow prueba contra la rama del back que se llama igual que la del front, si existe; si no, contra `main`. Así un cambio que toca los dos repos se prueba junto antes de mergearlo. Para elegir otra rama o commit del back, correr el workflow a mano con `back_ref`. Además, el job falla si el back registra algún "Error inesperado" (un 500) durante las pruebas.
+
 Para correrlas en la compu hacen falta el back y el front levantados:
 
 1. Levantar el back en `http://localhost:8080` con el administrador inicial activado (ver el README del back) y `TURNERA_SESION_COOKIE_SECURE=false`.
@@ -59,8 +61,11 @@ Para correrlas en la compu hacen falta el back y el front levantados:
 
 ## Problemas del back que encontraron
 
-- **`JWT_EXPIRATION` no tiene valor por defecto.** El README del back dice que vale 3600000, pero `JwtUtil` lee `@Value("${jwt.expiration}")` sin default y ningún `.properties` lo define, así que el back no arranca si falta ("Could not resolve placeholder 'jwt.expiration'"). El workflow lo define a mano. Arreglo sugerido: `@Value("${jwt.expiration:3600000}")`.
-- **El alta de médicos no valida el formato del DNI.** `POST /admin/doctores` usa `dto/admin/DoctorCreateRequest`, que solo pide `@NotBlank @Size(max = 20)`; el registro de pacientes exige 7 u 8 dígitos. La prueba `api/carrito-admin` "rechaza un DNI que no tiene 7 u 8 dígitos" está marcada como falla esperada (`test.fail`): cuando el back agregue `@Pattern(regexp = "\\d{7,8}")`, Playwright avisa para quitar la marca.
+Arreglados en la rama `fix/hallazgos-e2e` del back. Esta rama del front se mergea después de esa: sin el arreglo, el back de `main` no arranca sin `JWT_EXPIRATION` y acepta DNI inválidos.
+
+- **`JWT_EXPIRATION` no tenía valor por defecto.** El README del back decía que valía 3600000, pero `JwtUtil` leía `@Value("${jwt.expiration}")` sin default, así que fuera de Docker el back no arrancaba sin la variable ("Could not resolve placeholder 'jwt.expiration'"). Ahora usa 3600000 por defecto y el workflow ya no la define.
+- **El alta de médicos no validaba el DNI ni el teléfono.** `POST /api/admin/doctores` aceptaba un DNI "1" o "ABC". Ahora exige 7 u 8 dígitos y un teléfono de 6 a 20 dígitos, igual que el registro de pacientes y que el formulario del front. Lo prueba `api/carrito-admin` "DNI de 7 u 8 dígitos y teléfono de 6 a 20 dígitos".
+- **Una conexión cortada por el cliente se registraba como error interno.** Cuando el front cancela una búsqueda que ya no necesita (por ejemplo, al cambiar un filtro), el back logueaba "Error inesperado" con el stack trace completo e intentaba responder 500. Ahora lo registra en DEBUG y no responde.
 
 ## Lo que no cubren
 
