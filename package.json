@@ -15,7 +15,9 @@
     "setup": "node scripts/setup.mjs",
     "seed": "node --env-file=.env scripts/seed-demo.mjs",
     "format": "prettier --write src scripts tests",
-    "verify:api": "node --env-file=.env scripts/verify-api.mjs"
+    "verify:api": "node --env-file=.env scripts/verify-api.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test --project=api"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.5.0",
@@ -28,6 +30,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "1.63.0",
     "@vitejs/plugin-react": "^5.1.1",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",

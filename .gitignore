@@ -6,3 +6,7 @@ dist/
 demo-access.md
 test-results/
 *.log
+
+# Pruebas end to end
+playwright-report/
+/back/

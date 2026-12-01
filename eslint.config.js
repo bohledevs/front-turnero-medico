@@ -3,7 +3,7 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 export default [
-  { ignores: ["dist", "node_modules", "test-results"] },
+  { ignores: ["dist", "node_modules", "test-results", "playwright-report", "back"] },
   js.configs.recommended,
   {
     files: ["**/*.{js,jsx,mjs}"],
