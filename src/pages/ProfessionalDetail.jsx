@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Link,
   useLocation,
@@ -6,7 +6,6 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { useDispatch, useSelector } from "react-redux";
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,7 +15,9 @@ import {
   Clock,
   ShieldCheck,
 } from "lucide-react";
+import { api } from "../services/api";
 import { useAuth } from "../context/auth";
+import useResource from "../hooks/useResource";
 import {
   addDays,
   formatDate,
@@ -34,26 +35,10 @@ import {
 } from "../components/Feedback";
 import Field from "../components/Field";
 import Modal from "../components/Modal";
-import {
-  listarDoctores,
-  selectDoctores,
-  selectDoctoresError,
-  selectDoctoresLoading,
-} from "../store/slices/doctoresSlice";
-import {
-  consultarDisponibilidad,
-  limpiarErrorReserva,
-  reservarTurno,
-  selectDisponibilidad,
-  selectDisponibilidadError,
-  selectDisponibilidadLoading,
-  selectReservaError,
-  selectReservaLoading,
-} from "../store/slices/turnosSlice";
+import DoctorAvatar from "../components/DoctorAvatar";
 export default function ProfessionalDetail() {
   const { id } = useParams();
   const { user } = useAuth();
-  const dispatch = useDispatch();
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -63,37 +48,34 @@ export default function ProfessionalDetail() {
       ? requestedDate
       : today();
   const [selected, setSelected] = useState(null);
-  const doctors = useSelector(selectDoctores);
-  const doctorsLoading = useSelector(selectDoctoresLoading);
-  const doctorsError = useSelector(selectDoctoresError);
-  const slots = useSelector(selectDisponibilidad);
-  const slotsLoading = useSelector(selectDisponibilidadLoading);
-  const slotsError = useSelector(selectDisponibilidadError);
-  const reserveLoading = useSelector(selectReservaLoading);
-  const reserveError = useSelector(selectReservaError);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  
+  const doctorResource = useResource(
+    useCallback(
+      (signal) => api.doctorById(id, signal),
+      [id],),);
 
-  useEffect(() => {
-    dispatch(listarDoctores());
-  }, [dispatch]);
-
-  useEffect(() => {
-    dispatch(consultarDisponibilidad({ doctorId: id, fecha: date }));
-  }, [date, dispatch, id]);
-
-  const doctor = doctors.find((item) => String(item.id) === id);
-  if (doctorsLoading)
+  const slots = useResource(
+    useCallback(
+      (signal) => api.availability({ doctorId: id, fecha: date }, signal),
+      [id, date],
+    ),
+  );
+  const doctor = doctorResource.data;
+  if (doctorResource.loading)
     return (
       <div className="container page">
         <Loading />
       </div>
     );
-  if (doctorsError)
+  if (doctorResource.error)
     return (
       <div className="container page">
         <ResourceError
-          error={doctorsError}
-          retry={() => dispatch(listarDoctores())}
-        />
+  error={doctorResource.error}
+  retry={doctorResource.reload}
+/>
       </div>
     );
   if (!doctor)
@@ -112,22 +94,25 @@ export default function ProfessionalDetail() {
       </div>
     );
   async function reserve() {
+    setBusy(true);
+    setError(null);
     try {
-      const appointment = await dispatch(
-        reservarTurno({
-          doctor: { id: doctor.id },
-          fechaHoraInicio: selected.fechaHoraInicio,
-        }),
-      ).unwrap();
+      const appointment = await api.reserve({
+        doctor: { id: doctor.id },
+        fechaHoraInicio: selected.fechaHoraInicio,
+      });
       navigate("/mis-turnos", {
         state: { booked: appointment.id },
         replace: true,
       });
     } catch (failure) {
+      setError(failure);
       if (failure.status === 409 || failure.status === 400) {
         setSelected(null);
-        dispatch(consultarDisponibilidad({ doctorId: id, fecha: date }));
+        slots.reload();
       }
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -137,15 +122,24 @@ export default function ProfessionalDetail() {
       </Link>
       <div className="profile-layout">
         <aside className="profile-card">
-          <div className={"avatar doctor-avatar large tone-" + (doctor.id % 4)}>
-            {initials(doctor)}
-          </div>
+          <DoctorAvatar doctor={doctor} large />
           <span className="eyebrow">{doctor.especialidadNombre}</span>
           <h1>{fullName(doctor)}</h1>
           <p className="with-icon">
-            <BadgeCheck size={17} /> Matrícula {doctor.matriculaNacional}
+            <BadgeCheck size={17} />
+            Matrícula {doctor.matriculaNacional}
           </p>
-          <div className="profile-divider" />
+          
+          <div className="profile-biography">
+            <h3>Sobre el profesional</h3>
+            <p>
+              {doctor.descripcion?.trim() ||
+              "Este profesional todavía no tiene una descripción disponible."}
+            </p>
+          </div>
+          
+        <div className="profile-divider" />
+
           <h3>Tu próxima consulta</h3>
           <p>
             Elegí una fecha para ver los horarios disponibles de este
@@ -179,7 +173,7 @@ export default function ProfessionalDetail() {
               if (event.target.value) {
                 setParams({ fecha: event.target.value });
                 setSelected(null);
-                dispatch(limpiarErrorReserva());
+                setError(null);
               }
             }}
           />
@@ -192,7 +186,7 @@ export default function ProfessionalDetail() {
                   onClick={() => {
                     setParams({ fecha: value });
                     setSelected(null);
-                    dispatch(limpiarErrorReserva());
+                    setError(null);
                   }}
                   aria-pressed={date === value}
                 >
@@ -217,24 +211,19 @@ export default function ProfessionalDetail() {
               <Clock size={14} /> Horarios de atención
             </span>
           </div>
-          <Alert>{reserveError?.message}</Alert>
-          {slotsLoading ? (
+          <Alert>{error?.message}</Alert>
+          {slots.loading ? (
             <Loading label="Consultando horarios…" />
-          ) : slotsError ? (
-            <ResourceError
-              error={slotsError}
-              retry={() =>
-                dispatch(consultarDisponibilidad({ doctorId: id, fecha: date }))
-              }
-            />
-          ) : !slots.length ? (
+          ) : slots.error ? (
+            <ResourceError error={slots.error} retry={slots.reload} />
+          ) : !slots.data?.length ? (
             <EmptyState title="Sin horarios para esta fecha">
               Probá con otro día para encontrar tu próximo turno.
             </EmptyState>
           ) : (
             <>
               <div className="slots">
-                {slots.map((slot) => (
+                {slots.data.map((slot) => (
                   <button
                     key={slot.fechaHoraInicio}
                     className={
@@ -248,7 +237,7 @@ export default function ProfessionalDetail() {
                     }
                     onClick={() => {
                       setSelected(slot);
-                      dispatch(limpiarErrorReserva());
+                      setError(null);
                     }}
                   >
                     <Clock size={15} />
@@ -291,7 +280,7 @@ export default function ProfessionalDetail() {
       {selected && user?.rol === "PACIENTE" && (
         <Modal
           title="Confirmá tu turno"
-          busy={reserveLoading}
+          busy={busy}
           onClose={() => setSelected(null)}
         >
           <div className="booking-summary">
@@ -318,21 +307,17 @@ export default function ProfessionalDetail() {
           <p className="muted">
             La reserva quedará a nombre de {fullName(user)}.
           </p>
-          <Alert>{reserveError?.message}</Alert>
+          <Alert>{error?.message}</Alert>
           <div className="modal-actions">
             <button
               className="button secondary"
               onClick={() => setSelected(null)}
-              disabled={reserveLoading}
+              disabled={busy}
             >
               Volver
             </button>
-            <button
-              className="button"
-              onClick={reserve}
-              disabled={reserveLoading}
-            >
-              {reserveLoading ? "Reservando…" : "Confirmar reserva"}
+            <button className="button" onClick={reserve} disabled={busy}>
+              {busy ? "Reservando…" : "Confirmar reserva"}
               <Check size={17} />
             </button>
           </div>
