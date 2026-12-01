@@ -109,18 +109,23 @@ jobs:
           TURNERA_BOOTSTRAP_ADMIN_APELLIDO: Administradora
           TURNERA_BOOTSTRAP_ADMIN_EMAIL: ${{ env.E2E_ADMIN_EMAIL }}
           TURNERA_BOOTSTRAP_ADMIN_PASSWORD: ${{ env.E2E_ADMIN_PASSWORD }}
+          # El back no tiene valor por defecto para el vencimiento del JWT: una hora.
+          JWT_EXPIRATION: "3600000"
           # Las pruebas usan http://localhost: la cookie de sesión no se marca Secure.
           TURNERA_SESION_COOKIE_SECURE: "false"
         run: |
           export JWT_SECRET="$(openssl rand -base64 32)"
           JAR="$(ls back/target/*.jar | head -1)"
           nohup java -jar "$JAR" > back.log 2>&1 &
+          BACK_PID=$!
           API_TARGET=http://localhost:8080 nohup npx vite preview --port 4173 --strictPort > front.log 2>&1 &
           for i in $(seq 1 180); do
-            if curl -sf http://localhost:4173/api/especialidades > /dev/null; then
+            if curl -sf --max-time 5 http://localhost:4173/api/especialidades > /dev/null; then
               echo "Back y front listos en ${i}s"
               exit 0
             fi
+            # Si el back se cayó al arrancar, no tiene sentido seguir esperando.
+            kill -0 "$BACK_PID" 2>/dev/null || break
             sleep 1
           done
           tail -100 back.log
