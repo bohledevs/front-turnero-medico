@@ -2,7 +2,13 @@ import { configureStore } from "@reduxjs/toolkit";
 import favoritosReducer from "./slices/favoritosSlice";
 import filtrosTurnosReducer from "./slices/filtrosTurnosSlice";
 import authReducer from "./slices/authSlice";
-import { descartarFavoritosCompartidos, guardarFavoritos } from "./favoritosStorage";
+import doctoresReducer from "./slices/doctoresSlice";
+import especialidadesReducer from "./slices/especialidadesSlice";
+import turnosReducer from "./slices/turnosSlice";
+import {
+  descartarFavoritosCompartidos,
+  guardarFavoritos,
+} from "./favoritosStorage";
 
 descartarFavoritosCompartidos();
 
@@ -10,7 +16,8 @@ descartarFavoritosCompartidos();
 // (la sesión se recupera desde la cookie). AuthProvider carga la lista de esa cuenta cuando se sabe.
 
 // Store único: acá vive todo el estado global de la app.
-// Cada slice es una porción (sesión, favoritos y filtros de turnos).
+// Cada slice es una porción: sesión, favoritos, filtros de turnos y los datos que vienen de la API
+// (médicos, especialidades y turnos, cargados con createAsyncThunk).
 // Los filtros de turnos no se guardan en el navegador: duran mientras la pestaña esté abierta.
 // La sesión tampoco: al recargar se recupera desde la cookie HttpOnly con restaurarSesion.
 export const store = configureStore({
@@ -18,6 +25,9 @@ export const store = configureStore({
     auth: authReducer,
     favoritos: favoritosReducer,
     filtrosTurnos: filtrosTurnosReducer,
+    doctores: doctoresReducer,
+    especialidades: especialidadesReducer,
+    turnos: turnosReducer,
   },
 });
 

@@ -202,7 +202,14 @@ function validatePatient(values) {
   }
 }
 
-export async function staticRequest(
+// Devuelve copias: Redux congela lo que guarda en el store, y si recibiera los arreglos internos
+// de la demo, el próximo alta fallaría con "object is not extensible".
+export async function staticRequest(path, options) {
+  const respuesta = await resolveStaticRequest(path, options);
+  return respuesta === undefined ? undefined : structuredClone(respuesta);
+}
+
+async function resolveStaticRequest(
   path,
   { method = "GET", body, signal, session } = {},
 ) {

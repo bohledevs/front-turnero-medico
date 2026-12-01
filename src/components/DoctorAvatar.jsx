@@ -1,23 +1,16 @@
-
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fullName, initials } from "../lib/domain";
 
 /**
  * Muestra la fotografía del profesional.
  * Si no tiene foto o falla la carga, muestra sus iniciales.
  */
-export default function DoctorAvatar({
-  doctor,
-  large = false,
-}) {
-  const [imageError, setImageError] = useState(false);
+export default function DoctorAvatar({ doctor, large = false }) {
+  // Se guarda qué foto falló: si cambia la URL, se vuelve a intentar sin un efecto.
+  const [failedPhoto, setFailedPhoto] = useState(null);
 
   const photo = doctor.fotoUrl?.trim();
-
-  // Si cambia la foto, volvemos a intentar cargarla.
-  useEffect(() => {
-    setImageError(false);
-  }, [photo]);
+  const imageError = Boolean(photo) && failedPhoto === photo;
 
   const className = [
     "avatar",
@@ -36,7 +29,7 @@ export default function DoctorAvatar({
           alt={`Foto de ${fullName(doctor)}`}
           className="doctor-photo"
           loading="lazy"
-          onError={() => setImageError(true)}
+          onError={() => setFailedPhoto(photo)}
         />
       ) : (
         <span aria-label={`Iniciales de ${fullName(doctor)}`}>

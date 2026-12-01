@@ -22,7 +22,8 @@ export function AuthProvider({ children }) {
   const duenio = duenioFavoritos(usuario);
 
   // Cuando cambia quién está logueado (ingreso, cierre o vencimiento de la sesión),
-  // los filtros de turnos vuelven a su valor inicial.
+  // los filtros de turnos vuelven a su valor inicial. Los turnos ya cargados los descarta
+  // turnosSlice con las mismas acciones de sesión.
   useEffect(() => {
     dispatch(reiniciarFiltrosTurnos());
   }, [dispatch, duenio]);
