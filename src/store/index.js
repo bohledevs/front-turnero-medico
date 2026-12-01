@@ -5,6 +5,7 @@ import authReducer from "./slices/authSlice";
 import doctoresReducer from "./slices/doctoresSlice";
 import especialidadesReducer from "./slices/especialidadesSlice";
 import turnosReducer from "./slices/turnosSlice";
+import carritoReducer from "./slices/carritoSlice";
 import {
   descartarFavoritosCompartidos,
   guardarFavoritos,
@@ -17,7 +18,7 @@ descartarFavoritosCompartidos();
 
 // Store único: acá vive todo el estado global de la app.
 // Cada slice es una porción: sesión, favoritos, filtros de turnos y los datos que vienen de la API
-// (médicos, especialidades y turnos, cargados con createAsyncThunk).
+// (médicos, especialidades, turnos y carrito, cargados con createAsyncThunk).
 // Los filtros de turnos no se guardan en el navegador: duran mientras la pestaña esté abierta.
 // La sesión tampoco: al recargar se recupera desde la cookie HttpOnly con restaurarSesion.
 export const store = configureStore({
@@ -28,6 +29,7 @@ export const store = configureStore({
     doctores: doctoresReducer,
     especialidades: especialidadesReducer,
     turnos: turnosReducer,
+    carrito: carritoReducer,
   },
 });
 

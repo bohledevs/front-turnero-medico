@@ -15,6 +15,7 @@ import {
   Check,
   Clock,
   ShieldCheck,
+  ShoppingCart,
 } from "lucide-react";
 import { useAuth } from "../context/auth";
 import {
@@ -51,6 +52,14 @@ import {
   selectReservaError,
   selectReservaLoading,
 } from "../store/slices/turnosSlice";
+import {
+  agregarItemCarrito,
+  cargarCarrito,
+  selectCarrito,
+  selectEstadoCarrito,
+  selectMutacionCarrito,
+  turnoEstaEnCarrito,
+} from "../store/slices/carritoSlice";
 export default function ProfessionalDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -71,8 +80,15 @@ export default function ProfessionalDetail() {
   const slots = useSelector(selectDisponibilidad);
   const slotsLoading = useSelector(selectDisponibilidadLoading);
   const slotsError = useSelector(selectDisponibilidadError);
-  const busy = useSelector(selectReservaLoading);
-  const error = useSelector(selectReservaError);
+  const reserving = useSelector(selectReservaLoading);
+  const reserveError = useSelector(selectReservaError);
+  const carrito = useSelector(selectCarrito);
+  const carritoStatus = useSelector(selectEstadoCarrito);
+  const addingToCart = useSelector(selectMutacionCarrito) === "loading";
+  // El error del carrito es de esta pantalla: no tiene que aparecer después en "Mi carrito".
+  const [cartError, setCartError] = useState(null);
+  const busy = reserving || addingToCart;
+  const error = reserveError || cartError;
   // El store puede tener todavía el perfil que se vio antes: solo vale si es este id.
   const doctor =
     String(doctorCargado?.id) === String(id) ? doctorCargado : null;
@@ -98,7 +114,11 @@ export default function ProfessionalDetail() {
   const reloadDoctor = () => dispatch(obtenerDoctorPorId(id));
   const reloadSlots = () =>
     dispatch(consultarDisponibilidad({ doctorId: id, fecha: date }));
-  const clearError = () => dispatch(limpiarErrorReserva());
+  const clearError = () => {
+    dispatch(limpiarErrorReserva());
+    setCartError(null);
+  };
+  const enCarrito = turnoEstaEnCarrito(carrito, id, selected?.fechaHoraInicio);
 
   if (doctorLoading || (!doctor && !doctorError))
     return (
@@ -143,6 +163,28 @@ export default function ProfessionalDetail() {
       // El mensaje queda en reservaError. Si el horario ya no sirve, se vuelven a pedir.
       if (failure.status === 409 || failure.status === 400) {
         setSelected(null);
+        reloadSlots();
+      }
+    }
+  }
+  // Guarda el horario en el carrito sin reservarlo (POST /api/carrito/items).
+  async function agregarAlCarrito() {
+    if (!selected || enCarrito) return;
+    clearError();
+    try {
+      await dispatch(
+        agregarItemCarrito({
+          doctor: { id: doctor.id },
+          fechaHoraInicio: selected.fechaHoraInicio,
+        }),
+      ).unwrap();
+      setSelected(null);
+      navigate("/carrito");
+    } catch (failure) {
+      setCartError(failure);
+      // El horario pudo ocuparse o ya estar en el carrito: se actualizan ambos.
+      if (failure.status === 409) {
+        dispatch(cargarCarrito());
         reloadSlots();
       }
     }
@@ -311,7 +353,7 @@ export default function ProfessionalDetail() {
       </div>
       {selected && user?.rol === "PACIENTE" && (
         <Modal
-          title="Confirmá tu turno"
+          title="Guardar o reservar turno"
           busy={busy}
           onClose={() => setSelected(null)}
         >
@@ -337,9 +379,20 @@ export default function ProfessionalDetail() {
             </p>
           </div>
           <p className="muted">
-            La reserva quedará a nombre de {fullName(user)}.
+            Si confirmás la reserva, quedará a nombre de {fullName(user)}.
           </p>
           <Alert>{error?.message}</Alert>
+          {enCarrito && (
+            <Alert>
+              Este horario ya está en tu carrito. Podés verlo desde Mi carrito.
+            </Alert>
+          )}
+          {carritoStatus === "failed" && (
+            <Alert>
+              No pudimos consultar tu carrito. Entrá a Mi carrito para volver a
+              intentarlo.
+            </Alert>
+          )}
           <div className="modal-actions">
             <button
               className="button secondary"
@@ -348,8 +401,21 @@ export default function ProfessionalDetail() {
             >
               Volver
             </button>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={agregarAlCarrito}
+              disabled={busy || enCarrito || carritoStatus !== "succeeded"}
+            >
+              <ShoppingCart size={17} />
+              {addingToCart
+                ? "Agregando…"
+                : enCarrito
+                  ? "Ya está en el carrito"
+                  : "Agregar al carrito"}
+            </button>
             <button className="button" onClick={reserve} disabled={busy}>
-              {busy ? "Reservando…" : "Confirmar reserva"}
+              {reserving ? "Reservando…" : "Confirmar reserva"}
               <Check size={17} />
             </button>
           </div>
