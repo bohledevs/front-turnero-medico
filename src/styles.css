@@ -2645,6 +2645,10 @@ select {
   min-width: 0;
 }
 
+.cart-item .doctor-avatar {
+  margin-bottom: 0;
+}
+
 .cart-item h2 {
   font-size: 20px;
   margin: 10px 0 16px;
@@ -2698,6 +2702,15 @@ select {
     align-items: stretch;
     flex-direction: column;
     padding: 20px;
+  }
+
+  /* En columna, la foto queda arriba del texto sin el margen de las tarjetas del directorio. */
+  .cart-item {
+    gap: 14px;
+  }
+
+  .cart-item-content {
+    flex: none;
   }
 
   .cart-remove {
