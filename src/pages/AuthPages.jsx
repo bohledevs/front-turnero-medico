@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, HeartPulse, ShieldCheck } from "lucide-react";
+import { useDispatch } from "react-redux";
 import { useAuth } from "../context/auth";
-import { api } from "../services/api";
+import { registrarPaciente } from "../store/slices/authSlice";
 import { addDays, passwordError, today } from "../lib/domain";
 import Field from "../components/Field";
 import { Alert } from "../components/Feedback";
@@ -104,6 +105,7 @@ export function Login() {
 export function Register() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const dispatch = useDispatch();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to="/" replace />;
@@ -129,7 +131,9 @@ export function Register() {
     setError(null);
     const { confirmPassword: _confirmation, ...body } = values;
     try {
-      await api.register({ ...body, telefono: body.telefono || null });
+      await dispatch(
+        registrarPaciente({ ...body, telefono: body.telefono || null }),
+      ).unwrap();
       navigate("/ingresar", { state: { registered: true }, replace: true });
     } catch (failure) {
       setError(failure);

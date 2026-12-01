@@ -1,32 +1,44 @@
 import { configureStore } from "@reduxjs/toolkit";
 import favoritosReducer from "./slices/favoritosSlice";
+import filtrosTurnosReducer from "./slices/filtrosTurnosSlice";
+import authReducer from "./slices/authSlice";
+import doctoresReducer from "./slices/doctoresSlice";
+import especialidadesReducer from "./slices/especialidadesSlice";
+import turnosReducer from "./slices/turnosSlice";
+import carritoReducer from "./slices/carritoSlice";
+import {
+  descartarFavoritosCompartidos,
+  guardarFavoritos,
+} from "./favoritosStorage";
 
-const STORAGE_KEY = "turnera.favoritos";
+descartarFavoritosCompartidos();
 
-// Recupera los favoritos guardados para que no se pierdan al recargar la página
-function cargarFavoritos() {
-  try {
-    const guardados = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    return Array.isArray(guardados) ? { favoritos: { items: guardados } } : undefined;
-  } catch {
-    return undefined;
-  }
-}
+// Los favoritos arrancan sin dueño: al cargar la página todavía no sabemos quién está logueado
+// (la sesión se recupera desde la cookie). AuthProvider carga la lista de esa cuenta cuando se sabe.
 
 // Store único: acá vive todo el estado global de la app.
-// Cada slice es una porción (favoritos ahora; usuario, turnos, etc. más adelante).
+// Cada slice es una porción: sesión, favoritos, filtros de turnos y los datos que vienen de la API
+// (médicos, especialidades, turnos y carrito, cargados con createAsyncThunk).
+// Los filtros de turnos no se guardan en el navegador: duran mientras la pestaña esté abierta.
+// La sesión tampoco: al recargar se recupera desde la cookie HttpOnly con restaurarSesion.
 export const store = configureStore({
   reducer: {
+    auth: authReducer,
     favoritos: favoritosReducer,
+    filtrosTurnos: filtrosTurnosReducer,
+    doctores: doctoresReducer,
+    especialidades: especialidadesReducer,
+    turnos: turnosReducer,
+    carrito: carritoReducer,
   },
-  preloadedState: cargarFavoritos(),
 });
 
-// Cada vez que cambia el store, guardamos los favoritos en el navegador
+// Cada vez que cambian los favoritos, los guardamos en el navegador bajo la clave de su dueño.
+// Los cambios de otros slices (por ejemplo, los filtros) no escriben nada.
+let favoritosGuardados = store.getState().favoritos;
 store.subscribe(() => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store.getState().favoritos.items));
-  } catch {
-    // si el navegador bloquea el almacenamiento, la app sigue funcionando
-  }
+  const favoritos = store.getState().favoritos;
+  if (favoritos === favoritosGuardados) return;
+  favoritosGuardados = favoritos;
+  guardarFavoritos(favoritos.duenio, favoritos.items);
 });

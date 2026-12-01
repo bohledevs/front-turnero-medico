@@ -8,17 +8,26 @@ import {
 } from "react-router-dom";
 import { useAuth } from "./context/auth";
 import Layout from "./components/Layout";
-import { EmptyState } from "./components/Feedback";
+import { EmptyState, Loading } from "./components/Feedback";
 import Home from "./pages/Home";
 import { Login, Register } from "./pages/AuthPages";
 import Professionals from "./pages/Professionals";
 import ProfessionalDetail from "./pages/ProfessionalDetail";
 import Appointments from "./pages/Appointments";
+import Cart from "./pages/Cart.jsx";
 import Administration from "./pages/Administration";
 import Favorites from "./pages/Favorites";
 function ProtectedRoute({ roles }) {
-  const { user } = useAuth();
+  const { user, estado } = useAuth();
   const location = useLocation();
+  // Mientras se recupera la sesión después de un F5, todavía no sabemos si hay usuario:
+  // esperar en lugar de mandar al login.
+  if (estado === "verificando")
+    return (
+      <div className="container page">
+        <Loading label="Recuperando tu sesión…" />
+      </div>
+    );
   if (!user)
     return (
       <Navigate
@@ -54,9 +63,12 @@ export default function App() {
         <Route path="favoritos" element={<Favorites />} />
         <Route path="ingresar" element={<Login />} />
         <Route path="registro" element={<Register />} />
+
         <Route element={<ProtectedRoute roles={["PACIENTE"]} />}>
           <Route path="mis-turnos" element={<Appointments />} />
+          <Route path="carrito" element={<Cart />} />
         </Route>
+
         <Route element={<ProtectedRoute roles={["MEDICO", "ADMIN"]} />}>
           <Route path="agenda" element={<Appointments staff />} />
         </Route>
