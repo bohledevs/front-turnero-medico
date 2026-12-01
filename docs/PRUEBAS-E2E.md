@@ -34,28 +34,33 @@ Para correrlas en la compu hacen falta el back y el front levantados:
 
 ## Qué cubre, punto por punto de la consigna
 
-| Punto de la consigna | Fuente | Pruebas |
-| --- | --- | --- |
-| Registro con nombre, apellido, mail y contraseña | TPO | `api/autenticacion` registro · `ui/cuenta` registro |
-| Login con mail y contraseña, JWT | TPO, cronograma | `api/autenticacion` login · `ui/cuenta` ingreso |
-| Sesión que sobrevive a F5 con cookie HttpOnly y CSRF | UVA 5, Clase 07 | `api/autenticacion` sesión por cookie · `ui/cuenta` ingreso |
-| Autorización por rol (401 y 403) | Clase 07 | `api/autenticacion` autorización · `ui/cuenta` roles · `ui/visitante` rutas |
-| Códigos 200, 201, 204, 400, 401, 403, 404 y 409 | Act. 01 | todas las de `api/` |
-| Home con listado y categorías | TPO | `ui/visitante` inicio · `api/catalogo` especialidades |
-| Listado alfabético e información filtrada | TPO, Act. 01 | `api/catalogo` médicos · `ui/visitante` directorio |
-| Detalle con imagen y descripción, GET por id | TPO, Act. 01 | `api/catalogo` detalle · `ui/visitante` perfil |
-| Ruta dinámica con `useParams`, Link sin recarga y página 404 | UVA 4 | `ui/visitante` inicio, perfil y rutas |
-| Rutas protegidas | Cronograma | `ui/visitante` rutas · `ui/cuenta` roles |
-| Carrito: agregar y quitar | TPO | `api/carrito-admin` carrito · `ui/paciente` carrito |
-| Checkout que valida y descuenta la disponibilidad ("stock") | TPO | `api/turnos` reserva · `ui/paciente` reserva |
-| Sin doble asignación del mismo horario | MVP | `api/turnos` reservas simultáneas |
-| Mis turnos y cancelación con motivo | TPO, MVP | `api/turnos` cancelación · `ui/paciente` reserva |
-| Reglas temporales de los estados | MVP, Trello | `api/turnos` agenda del médico · `ui/profesional-admin` agenda |
-| Panel del profesional y sobreturnos | MVP | `api/turnos` sobreturno · `ui/profesional-admin` agenda y sobreturno |
-| Alta de lo publicado (especialidades, médicos con foto, agenda) | TPO | `api/carrito-admin` altas y agenda · `ui/profesional-admin` administración |
-| Favoritos con Redux por cuenta | UVA 5 | `ui/paciente` favoritos |
-| Maquetado responsive | UVA 4 | `ui/movil` celular |
-| Privacidad: cada paciente ve solo lo suyo | MVP | `api/turnos` privacidad · `api/carrito-admin` carrito |
+| Punto de la consigna                                            | Fuente          | Pruebas                                                                     |
+| --------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------- |
+| Registro con nombre, apellido, mail y contraseña                | TPO             | `api/autenticacion` registro · `ui/cuenta` registro                         |
+| Login con mail y contraseña, JWT                                | TPO, cronograma | `api/autenticacion` login · `ui/cuenta` ingreso                             |
+| Sesión que sobrevive a F5 con cookie HttpOnly y CSRF            | UVA 5, Clase 07 | `api/autenticacion` sesión por cookie · `ui/cuenta` ingreso                 |
+| Autorización por rol (401 y 403)                                | Clase 07        | `api/autenticacion` autorización · `ui/cuenta` roles · `ui/visitante` rutas |
+| Códigos 200, 201, 204, 400, 401, 403, 404 y 409                 | Act. 01         | todas las de `api/`                                                         |
+| Home con listado y categorías                                   | TPO             | `ui/visitante` inicio · `api/catalogo` especialidades                       |
+| Listado alfabético e información filtrada                       | TPO, Act. 01    | `api/catalogo` médicos · `ui/visitante` directorio                          |
+| Detalle con imagen y descripción, GET por id                    | TPO, Act. 01    | `api/catalogo` detalle · `ui/visitante` perfil                              |
+| Ruta dinámica con `useParams`, Link sin recarga y página 404    | UVA 4           | `ui/visitante` inicio, perfil y rutas                                       |
+| Rutas protegidas                                                | Cronograma      | `ui/visitante` rutas · `ui/cuenta` roles                                    |
+| Carrito: agregar y quitar                                       | TPO             | `api/carrito-admin` carrito · `ui/paciente` carrito                         |
+| Checkout que valida y descuenta la disponibilidad ("stock")     | TPO             | `api/turnos` reserva · `ui/paciente` reserva                                |
+| Sin doble asignación del mismo horario                          | MVP             | `api/turnos` reservas simultáneas                                           |
+| Mis turnos y cancelación con motivo                             | TPO, MVP        | `api/turnos` cancelación · `ui/paciente` reserva                            |
+| Reglas temporales de los estados                                | MVP, Trello     | `api/turnos` agenda del médico · `ui/profesional-admin` agenda              |
+| Panel del profesional y sobreturnos                             | MVP             | `api/turnos` sobreturno · `ui/profesional-admin` agenda y sobreturno        |
+| Alta de lo publicado (especialidades, médicos con foto, agenda) | TPO             | `api/carrito-admin` altas y agenda · `ui/profesional-admin` administración  |
+| Favoritos con Redux por cuenta                                  | UVA 5           | `ui/paciente` favoritos                                                     |
+| Maquetado responsive                                            | UVA 4           | `ui/movil` celular                                                          |
+| Privacidad: cada paciente ve solo lo suyo                       | MVP             | `api/turnos` privacidad · `api/carrito-admin` carrito                       |
+
+## Problemas del back que encontraron
+
+- **`JWT_EXPIRATION` no tiene valor por defecto.** El README del back dice que vale 3600000, pero `JwtUtil` lee `@Value("${jwt.expiration}")` sin default y ningún `.properties` lo define, así que el back no arranca si falta ("Could not resolve placeholder 'jwt.expiration'"). El workflow lo define a mano. Arreglo sugerido: `@Value("${jwt.expiration:3600000}")`.
+- **El alta de médicos no valida el formato del DNI.** `POST /admin/doctores` usa `dto/admin/DoctorCreateRequest`, que solo pide `@NotBlank @Size(max = 20)`; el registro de pacientes exige 7 u 8 dígitos. La prueba `api/carrito-admin` "rechaza un DNI que no tiene 7 u 8 dígitos" está marcada como falla esperada (`test.fail`): cuando el back agregue `@Pattern(regexp = "\\d{7,8}")`, Playwright avisa para quitar la marca.
 
 ## Lo que no cubren
 

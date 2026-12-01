@@ -68,7 +68,8 @@ test("sobreturno: el médico lo agrega con justificación y aparece en su agenda
   await page.getByRole("button", { name: "Agregar sobreturno" }).click();
   const modal = page.locator(".modal");
   await modal.getByLabel("Número de paciente").fill(String(paciente.id));
-  await modal.getByLabel("Fecha", { exact: true }).fill(fecha);
+  // Los campos obligatorios llevan " *" en la etiqueta: "Fecha *".
+  await modal.getByLabel("Fecha").fill(fecha);
   await modal.getByLabel("Hora de inicio").fill("21:00");
   await modal.getByLabel("Hora de fin").fill("21:20");
   await modal.getByLabel("Justificación").fill("Control posoperatorio");

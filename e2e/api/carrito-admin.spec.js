@@ -12,6 +12,7 @@ import {
   nuevoDni,
   registrarPaciente,
   sumarDias,
+  uid,
 } from "../support/api.js";
 
 // Consigna: carrito (agregar y quitar), y alta de lo publicado por el administrador
@@ -147,11 +148,11 @@ test("alta de médico: foto HTTPS y descripción; validaciones y email duplicado
   const invalido = await llamar("/admin/doctores", {
     method: "POST",
     token: admin.token,
-    body: { ...base, fotoUrl: "http://inseguro.test/foto.jpg", dni: "1" },
+    body: { ...base, fotoUrl: "http://inseguro.test/foto.jpg", nombre: "" },
   });
   esperarStatus(invalido, 400);
   expect(Object.keys(invalido.data.fieldErrors)).toEqual(
-    expect.arrayContaining(["fotoUrl", "dni"]),
+    expect.arrayContaining(["fotoUrl", "nombre"]),
   );
   esperarStatus(
     await llamar("/admin/doctores", {
@@ -171,6 +172,34 @@ test("alta de médico: foto HTTPS y descripción; validaciones y email duplicado
   );
   // Un médico ya existente sigue entrando con su clave.
   expect(medico.token).toBeTruthy();
+});
+
+// Bug conocido del back: el registro de pacientes exige un DNI de 7 u 8
+// dígitos, pero POST /admin/doctores usa dto/admin/DoctorCreateRequest, que
+// solo pide @NotBlank @Size(max = 20). Esta prueba describe lo correcto y está
+// marcada como falla esperada: cuando el back lo corrija, Playwright avisa
+// ("expected to fail") para quitar el test.fail.
+test("alta de médico: rechaza un DNI que no tiene 7 u 8 dígitos", async ({
+  admin,
+  escenario,
+}) => {
+  test.fail(true, "Bug del back: /admin/doctores no valida el formato del DNI");
+  const u = uid();
+  const resp = await llamar("/admin/doctores", {
+    method: "POST",
+    token: admin.token,
+    body: {
+      dni: "DNI-" + u,
+      nombre: "Sin",
+      apellido: "Formato",
+      email: "dni.invalido." + u.toLowerCase() + "@turnera.test",
+      password: "ClaveSegura2026",
+      matriculaNacional: "E2E-DNI-" + u,
+      especialidadId: escenario.especialidad.id,
+    },
+  });
+  esperarStatus(resp, 400);
+  expect(Object.keys(resp.data.fieldErrors)).toContain("dni");
 });
 
 test("agenda semanal: valida las franjas y genera la disponibilidad del día", async ({
