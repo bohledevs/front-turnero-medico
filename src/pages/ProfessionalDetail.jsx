@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Link,
   useLocation,
@@ -6,6 +6,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,9 +17,7 @@ import {
   ShieldCheck,
   ShoppingCart,
 } from "lucide-react";
-import { api } from "../services/api";
 import { useAuth } from "../context/auth";
-import useResource from "../hooks/useResource";
 import {
   addDays,
   formatDate,
@@ -35,21 +34,36 @@ import {
   ResourceError,
 } from "../components/Feedback";
 import Field from "../components/Field";
-import { useDispatch, useSelector } from "react-redux";
+import Modal from "../components/Modal";
+import DoctorAvatar from "../components/DoctorAvatar";
+import {
+  obtenerDoctorPorId,
+  selectDoctorSeleccionado,
+  selectDoctorSeleccionadoError,
+  selectDoctorSeleccionadoLoading,
+} from "../store/slices/doctoresSlice";
+import {
+  consultarDisponibilidad,
+  limpiarErrorReserva,
+  reservarTurno,
+  selectDisponibilidad,
+  selectDisponibilidadError,
+  selectDisponibilidadLoading,
+  selectReservaError,
+  selectReservaLoading,
+} from "../store/slices/turnosSlice";
 import {
   agregarItemCarrito,
   cargarCarrito,
   selectCarrito,
   selectEstadoCarrito,
+  selectMutacionCarrito,
   turnoEstaEnCarrito,
-} from "../store/slices/carritoSlice.js";
-import Modal from "../components/Modal";
+} from "../store/slices/carritoSlice";
 export default function ProfessionalDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const dispatch = useDispatch();
-  const carrito = useSelector(selectCarrito);
-  const carritoStatus = useSelector(selectEstadoCarrito);
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -59,35 +73,63 @@ export default function ProfessionalDetail() {
       ? requestedDate
       : today();
   const [selected, setSelected] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const doctors = useResource(
-    useCallback((signal) => api.doctors({}, signal), []),
-  );
-  const slots = useResource(
-    useCallback(
-      (signal) => api.availability({ doctorId: id, fecha: date }, signal),
-      [id, date],
-    ),
-  );
-  const doctor = doctors.data?.find((item) => String(item.id) === id);
-  
-const enCarrito = turnoEstaEnCarrito(
-  carrito,
-  doctor?.id,
-  selected?.fechaHoraInicio,
-);
+  // Perfil, horarios y reserva vienen del store (doctoresSlice y turnosSlice).
+  const doctorCargado = useSelector(selectDoctorSeleccionado);
+  const doctorLoading = useSelector(selectDoctorSeleccionadoLoading);
+  const doctorError = useSelector(selectDoctorSeleccionadoError);
+  const slots = useSelector(selectDisponibilidad);
+  const slotsLoading = useSelector(selectDisponibilidadLoading);
+  const slotsError = useSelector(selectDisponibilidadError);
+  const reserving = useSelector(selectReservaLoading);
+  const reserveError = useSelector(selectReservaError);
+  const carrito = useSelector(selectCarrito);
+  const carritoStatus = useSelector(selectEstadoCarrito);
+  const addingToCart = useSelector(selectMutacionCarrito) === "loading";
+  // El error del carrito es de esta pantalla: no tiene que aparecer después en "Mi carrito".
+  const [cartError, setCartError] = useState(null);
+  const busy = reserving || addingToCart;
+  const error = reserveError || cartError;
+  // El store puede tener todavía el perfil que se vio antes: solo vale si es este id.
+  const doctor =
+    String(doctorCargado?.id) === String(id) ? doctorCargado : null;
 
-  if (doctors.loading)
+  useEffect(() => {
+    const pedido = dispatch(obtenerDoctorPorId(id));
+    return () => pedido.abort();
+  }, [dispatch, id]);
+
+  // Cambiar de fecha cancela el pedido de horarios anterior.
+  useEffect(() => {
+    const pedido = dispatch(
+      consultarDisponibilidad({ doctorId: id, fecha: date }),
+    );
+    return () => pedido.abort();
+  }, [dispatch, id, date]);
+
+  // Un error de reserva no tiene que seguir visible en otro perfil.
+  useEffect(() => {
+    dispatch(limpiarErrorReserva());
+  }, [dispatch, id]);
+
+  const reloadDoctor = () => dispatch(obtenerDoctorPorId(id));
+  const reloadSlots = () =>
+    dispatch(consultarDisponibilidad({ doctorId: id, fecha: date }));
+  const clearError = () => {
+    dispatch(limpiarErrorReserva());
+    setCartError(null);
+  };
+  const enCarrito = turnoEstaEnCarrito(carrito, id, selected?.fechaHoraInicio);
+
+  if (doctorLoading || (!doctor && !doctorError))
     return (
       <div className="container page">
         <Loading />
       </div>
     );
-  if (doctors.error)
+  if (doctorError && doctorError.status !== 404)
     return (
       <div className="container page">
-        <ResourceError error={doctors.error} retry={doctors.reload} />
+        <ResourceError error={doctorError} retry={reloadDoctor} />
       </div>
     );
   if (!doctor)
@@ -106,59 +148,47 @@ const enCarrito = turnoEstaEnCarrito(
       </div>
     );
   async function reserve() {
-    setBusy(true);
-    setError(null);
     try {
-      const appointment = await api.reserve({
-        doctor: { id: doctor.id },
-        fechaHoraInicio: selected.fechaHoraInicio,
-      });
+      const appointment = await dispatch(
+        reservarTurno({
+          doctor: { id: doctor.id },
+          fechaHoraInicio: selected.fechaHoraInicio,
+        }),
+      ).unwrap();
       navigate("/mis-turnos", {
         state: { booked: appointment.id },
         replace: true,
       });
     } catch (failure) {
-      setError(failure);
+      // El mensaje queda en reservaError. Si el horario ya no sirve, se vuelven a pedir.
       if (failure.status === 409 || failure.status === 400) {
         setSelected(null);
-        slots.reload();
+        reloadSlots();
       }
-    } finally {
-      setBusy(false);
     }
   }
-  
-async function agregarAlCarrito() {
-  if (!doctor || !selected || enCarrito) return;
-
-  setBusy(true);
-  setError(null);
-
-  try {
-    await dispatch(
-      agregarItemCarrito({
-        doctor: { id: doctor.id },
-        fechaHoraInicio: selected.fechaHoraInicio,
-      }),
-    ).unwrap();
-
-    // La API devuelve el carrito actualizado.
-    setSelected(null);
-    navigate("/carrito");
-
-  } catch (failure) {
-    setError(failure);
-
-    if (failure.status === 409) {
-      // Puede haberse ocupado el horario o estar duplicado.
-      dispatch(cargarCarrito());
-      slots.reload();
+  // Guarda el horario en el carrito sin reservarlo (POST /api/carrito/items).
+  async function agregarAlCarrito() {
+    if (!selected || enCarrito) return;
+    clearError();
+    try {
+      await dispatch(
+        agregarItemCarrito({
+          doctor: { id: doctor.id },
+          fechaHoraInicio: selected.fechaHoraInicio,
+        }),
+      ).unwrap();
+      setSelected(null);
+      navigate("/carrito");
+    } catch (failure) {
+      setCartError(failure);
+      // El horario pudo ocuparse o ya estar en el carrito: se actualizan ambos.
+      if (failure.status === 409) {
+        dispatch(cargarCarrito());
+        reloadSlots();
+      }
     }
-  } finally {
-    setBusy(false);
   }
-}
-
   return (
     <div className="container page">
       <Link className="back-link" to="/profesionales">
@@ -166,15 +196,24 @@ async function agregarAlCarrito() {
       </Link>
       <div className="profile-layout">
         <aside className="profile-card">
-          <div className={"avatar doctor-avatar large tone-" + (doctor.id % 4)}>
-            {initials(doctor)}
-          </div>
+          <DoctorAvatar doctor={doctor} large />
           <span className="eyebrow">{doctor.especialidadNombre}</span>
           <h1>{fullName(doctor)}</h1>
           <p className="with-icon">
-            <BadgeCheck size={17} /> Matrícula {doctor.matriculaNacional}
+            <BadgeCheck size={17} />
+            Matrícula {doctor.matriculaNacional}
           </p>
+
+          <div className="profile-biography">
+            <h3>Sobre el profesional</h3>
+            <p>
+              {doctor.descripcion?.trim() ||
+                "Este profesional todavía no tiene una descripción disponible."}
+            </p>
+          </div>
+
           <div className="profile-divider" />
+
           <h3>Tu próxima consulta</h3>
           <p>
             Elegí una fecha para ver los horarios disponibles de este
@@ -208,7 +247,7 @@ async function agregarAlCarrito() {
               if (event.target.value) {
                 setParams({ fecha: event.target.value });
                 setSelected(null);
-                setError(null);
+                clearError();
               }
             }}
           />
@@ -221,7 +260,7 @@ async function agregarAlCarrito() {
                   onClick={() => {
                     setParams({ fecha: value });
                     setSelected(null);
-                    setError(null);
+                    clearError();
                   }}
                   aria-pressed={date === value}
                 >
@@ -247,18 +286,18 @@ async function agregarAlCarrito() {
             </span>
           </div>
           <Alert>{error?.message}</Alert>
-          {slots.loading ? (
+          {slotsLoading ? (
             <Loading label="Consultando horarios…" />
-          ) : slots.error ? (
-            <ResourceError error={slots.error} retry={slots.reload} />
-          ) : !slots.data?.length ? (
+          ) : slotsError ? (
+            <ResourceError error={slotsError} retry={reloadSlots} />
+          ) : !slots.length ? (
             <EmptyState title="Sin horarios para esta fecha">
               Probá con otro día para encontrar tu próximo turno.
             </EmptyState>
           ) : (
             <>
               <div className="slots">
-                {slots.data.map((slot) => (
+                {slots.map((slot) => (
                   <button
                     key={slot.fechaHoraInicio}
                     className={
@@ -272,7 +311,7 @@ async function agregarAlCarrito() {
                     }
                     onClick={() => {
                       setSelected(slot);
-                      setError(null);
+                      clearError();
                     }}
                   >
                     <Clock size={15} />
@@ -314,7 +353,7 @@ async function agregarAlCarrito() {
       </div>
       {selected && user?.rol === "PACIENTE" && (
         <Modal
-          title= "Guardar o reservar turno"
+          title="Guardar o reservar turno"
           busy={busy}
           onClose={() => setSelected(null)}
         >
@@ -340,24 +379,20 @@ async function agregarAlCarrito() {
             </p>
           </div>
           <p className="muted">
-  Si confirmás la reserva, quedará a nombre de {fullName(user)}.
-</p>
+            Si confirmás la reserva, quedará a nombre de {fullName(user)}.
+          </p>
           <Alert>{error?.message}</Alert>
-          
-{enCarrito && (
-  <Alert>
-    Este horario ya está agregado a tu carrito.
-    Podés verlo desde la sección Mi carrito.
-  </Alert>
-)}
-
-{carritoStatus === "failed" && (
-  <Alert>
-    No pudimos consultar tu carrito.
-    Ingresá a Mi carrito para volver a intentarlo.
-  </Alert>
-)}
-
+          {enCarrito && (
+            <Alert>
+              Este horario ya está en tu carrito. Podés verlo desde Mi carrito.
+            </Alert>
+          )}
+          {carritoStatus === "failed" && (
+            <Alert>
+              No pudimos consultar tu carrito. Entrá a Mi carrito para volver a
+              intentarlo.
+            </Alert>
+          )}
           <div className="modal-actions">
             <button
               className="button secondary"
@@ -366,23 +401,21 @@ async function agregarAlCarrito() {
             >
               Volver
             </button>
-            
-<button
-  type="button"
-  className="button secondary"
-  onClick={agregarAlCarrito}
-  disabled={
-    busy ||
-    enCarrito ||
-    carritoStatus !== "succeeded"
-  }
->
-  <ShoppingCart size={17} />
-  {enCarrito ? "Ya está en el carrito" : "Agregar al carrito"}
-</button>
-
+            <button
+              type="button"
+              className="button secondary"
+              onClick={agregarAlCarrito}
+              disabled={busy || enCarrito || carritoStatus !== "succeeded"}
+            >
+              <ShoppingCart size={17} />
+              {addingToCart
+                ? "Agregando…"
+                : enCarrito
+                  ? "Ya está en el carrito"
+                  : "Agregar al carrito"}
+            </button>
             <button className="button" onClick={reserve} disabled={busy}>
-              {busy ? "Reservando…" : "Confirmar reserva"}
+              {reserving ? "Reservando…" : "Confirmar reserva"}
               <Check size={17} />
             </button>
           </div>

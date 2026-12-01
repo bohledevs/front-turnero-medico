@@ -1,4 +1,3 @@
-
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { api } from "../../services/api.js";
 
@@ -71,6 +70,10 @@ const carritoSlice = createSlice({
 
   reducers: {
     limpiarCarrito: () => ({ ...initialState }),
+    // El error de agregar o quitar es de la pantalla donde ocurrió.
+    limpiarErrorCarrito: (state) => {
+      state.mutationError = null;
+    },
   },
 
   extraReducers: (builder) => {
@@ -145,7 +148,7 @@ const carritoSlice = createSlice({
   },
 });
 
-export const { limpiarCarrito } = carritoSlice.actions;
+export const { limpiarCarrito, limpiarErrorCarrito } = carritoSlice.actions;
 
 // Selectores para los componentes React.
 export const selectCarrito = (state) => state.carrito.carrito;
@@ -154,6 +157,8 @@ export const selectCantidadCarrito = (state) =>
   state.carrito.carrito?.items?.length ?? 0;
 
 export const selectEstadoCarrito = (state) => state.carrito.status;
+
+export const selectMutacionCarrito = (state) => state.carrito.mutationStatus;
 
 // Evitar agregar dos veces el mismo horario.
 export function turnoEstaEnCarrito(carrito, doctorId, fechaHoraInicio) {

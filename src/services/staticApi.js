@@ -208,7 +208,14 @@ function validatePatient(values) {
   }
 }
 
-export async function staticRequest(
+// Devuelve copias: Redux congela lo que guarda en el store, y si recibiera los arreglos internos
+// de la demo, el próximo alta fallaría con "object is not extensible".
+export async function staticRequest(path, options) {
+  const respuesta = await resolveStaticRequest(path, options);
+  return respuesta === undefined ? undefined : structuredClone(respuesta);
+}
+
+async function resolveStaticRequest(
   path,
   { method = "GET", body, signal, session } = {},
 ) {
@@ -226,6 +233,16 @@ export async function staticRequest(
     );
     if (!account) fail("Email o contraseña incorrectos.", 401);
     return { ...account.response };
+  }
+  // Equivalentes de GET /api/auth/me y POST /api/auth/logout del backend.
+  if (route === "/auth/me" && method === "GET") {
+    // eslint-disable-next-line no-unused-vars
+    const { token, tokenType, ...usuario } = profile(data, session);
+    const restantes = Math.round((session.expiresAt - Date.now()) / 1000);
+    return { ...usuario, expiresIn: Math.max(0, restantes) };
+  }
+  if (route === "/auth/logout" && method === "POST") {
+    return null;
   }
   if (route === "/auth/register" && method === "POST") {
     validatePatient(body);
@@ -404,6 +421,23 @@ if (carritoItemMatch && method === "DELETE") {
   };
 }
 
+
+  
+if (method === "GET" && /^\/doctores\/\d+$/.test(route)) {
+  const id = Number(route.split("/")[2]);
+
+  const doctor = data.doctors.find(
+    (item) => item.id === id,
+  );
+
+  if (!doctor) {
+    fail(`Médico con id ${id} no encontrado`, 404);
+  }
+
+  return doctor;
+}
+
+  
   if (route === "/doctores" && method === "GET") {
     return data.doctors.filter(
       (doctor) =>
@@ -415,9 +449,62 @@ if (carritoItemMatch && method === "DELETE") {
             .includes(params.get("nombre").toLowerCase())),
     );
   }
+
+  
+if (method === "GET" && /^\/especialidades\/\d+$/.test(route)) {
+  const id = Number(route.split("/")[2]);
+
+  const especialidad = data.specialties.find(
+    (item) => item.id === id,
+  );
+
+  if (!especialidad) {
+    fail(`Especialidad con id ${id} no encontrada`, 404);
+  }
+
+  return especialidad;
+}
+
+  
   if (route === "/especialidades" && method === "GET") {
     return data.specialties;
   }
+
+
+  
+if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
+  const user = profile(data, session);
+
+  requireRole(user, "PACIENTE", "MEDICO", "ADMIN");
+
+  const id = Number(route.split("/")[2]);
+
+  const turno = data.appointments.content.find(
+    (item) => item.id === id,
+  );
+
+  if (!turno) {
+    fail(`Turno con id ${id} no encontrado`, 404);
+  }
+
+  if (
+    user.rol === "PACIENTE" &&
+    turno.paciente?.id !== user.id
+  ) {
+    fail("No tiene permisos para esta operación", 403);
+  }
+
+  if (
+    user.rol === "MEDICO" &&
+    turno.doctor?.id !== user.id
+  ) {
+    fail("No tiene permisos para esta operación", 403);
+  }
+
+  return turno;
+}
+
+  
   if (route === "/turnos/disponibles" && method === "GET") {
     const doctorId = Number(params.get("doctorId"));
     const date = params.get("fecha");
@@ -638,6 +725,7 @@ if (carritoItemMatch && method === "DELETE") {
       ({ id }) => id === Number(body.especialidadId),
     );
     if (!specialty) fail("No encontramos esa especialidad.", 404);
+    
     const doctor = {
       id: data.nextIds.doctor++,
       nombre: body.nombre,
@@ -645,7 +733,12 @@ if (carritoItemMatch && method === "DELETE") {
       matriculaNacional: body.matriculaNacional,
       especialidadId: specialty.id,
       especialidadNombre: specialty.nombre,
+
+      // Datos adicionales del perfil.
+      fotoUrl: body.fotoUrl?.trim() || null,
+      descripcion: body.descripcion?.trim() || null,
     };
+
     data.doctors.push(doctor);
     return doctor;
   }
