@@ -1,6 +1,7 @@
-import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { createAsyncThunk, createSlice, isAnyOf } from "@reduxjs/toolkit";
 import { api } from "../../services/api.js";
 import { esPedidoVigente, llamarApi } from "../errores.js";
+import { cerrarSesion, iniciarSesion, sesionVencida } from "./authSlice.js";
 
 // Slice de turnos: disponibilidad de un médico, reserva, listado de "Mis turnos" / "Agenda",
 // cambios de estado y sobreturnos. Los filtros del listado viven en filtrosTurnosSlice.
@@ -59,7 +60,6 @@ const turnosSlice = createSlice({
     limpiarErrorReserva: (state) => {
       state.reservaError = null;
     },
-    // Al cambiar de cuenta, el próximo usuario no ve los turnos del anterior.
     limpiarTurnos: () => initialState,
   },
   extraReducers: (builder) => {
@@ -152,7 +152,15 @@ const turnosSlice = createSlice({
       .addCase(crearSobreturno.rejected, (state, action) => {
         state.operacionLoading = false;
         state.operacionError = action.payload || action.error;
-      });
+      })
+
+      // Al iniciar, cerrar o vencer la sesión, el próximo usuario no ve los turnos del anterior.
+      // Se hace en el reducer y no en un efecto: un efecto del AuthProvider corre después de los
+      // de la pantalla y borraría el pedido que esa pantalla acaba de lanzar.
+      .addMatcher(
+        isAnyOf(iniciarSesion.fulfilled, cerrarSesion.pending, sesionVencida),
+        () => initialState,
+      );
   },
 });
 

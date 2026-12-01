@@ -18,6 +18,12 @@ import turnosReducer, {
   listarTurnos,
 } from "../src/store/slices/turnosSlice.js";
 import { errorSerializable, llamarApi } from "../src/store/errores.js";
+import {
+  cerrarSesion,
+  iniciarSesion,
+  restaurarSesion,
+  sesionVencida,
+} from "../src/store/slices/authSlice.js";
 
 const meta = (requestId, extra = {}) => ({ requestId, ...extra });
 
@@ -112,13 +118,43 @@ test("médicos y especialidades: el alta se suma al listado cargado", () => {
 });
 
 test("turnos: al cambiar de cuenta se descartan los turnos cargados", () => {
+  const cargado = () =>
+    turnosReducer(undefined, {
+      type: listarTurnos.fulfilled.type,
+      payload: { content: [{ id: 1 }], totalElements: 1, totalPages: 1 },
+    });
+  assert.equal(cargado().data.content.length, 1);
+  assert.equal(turnosReducer(cargado(), limpiarTurnos()).data, null);
+  assert.equal(turnosReducer(cargado(), sesionVencida()).data, null);
+  assert.equal(
+    turnosReducer(cargado(), { type: cerrarSesion.pending.type }).data,
+    null,
+  );
+  assert.equal(
+    turnosReducer(cargado(), {
+      type: iniciarSesion.fulfilled.type,
+      payload: { id: 2, rol: "PACIENTE" },
+    }).data,
+    null,
+  );
+});
+
+test("turnos: restaurar la sesión al recargar no borra un pedido en curso", () => {
   let state = turnosReducer(undefined, {
-    type: listarTurnos.fulfilled.type,
-    payload: { content: [{ id: 1 }], totalElements: 1, totalPages: 1 },
+    type: listarTurnos.pending.type,
+    meta: meta("r"),
   });
-  assert.equal(state.data.content.length, 1);
-  state = turnosReducer(state, limpiarTurnos());
-  assert.equal(state.data, null);
+  state = turnosReducer(state, {
+    type: restaurarSesion.fulfilled.type,
+    payload: { id: 1, rol: "PACIENTE" },
+  });
+  state = turnosReducer(state, {
+    type: listarTurnos.fulfilled.type,
+    payload: { content: [], totalElements: 0, totalPages: 0 },
+    meta: meta("r"),
+  });
+  assert.equal(state.loading, false);
+  assert.equal(state.data.totalElements, 0);
 });
 
 test("llamarApi pasa la señal y convierte los errores en objetos planos", async () => {
