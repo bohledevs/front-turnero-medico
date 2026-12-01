@@ -103,6 +103,10 @@ Esta comprobación crea y cancela una reserva ficticia. El resultado del recorri
 
 Las pruebas cubren permisos de transición, estados terminales, límites UTF-8 de contraseña, validación de franjas y fechas de Buenos Aires. La verificación integrada usa el backend y MySQL reales.
 
+### Pruebas end to end
+
+`npm run test:e2e` recorre con Playwright los puntos clave de la consigna contra el back y MySQL reales: registro e ingreso, roles, catálogo y filtros, detalle con foto, carrito, reserva, cancelación, agenda del profesional, administración, favoritos y celular. Corren en paralelo y en GitHub Actions en cada push. Cómo levantarlas y qué cubre cada una: [docs/PRUEBAS-E2E.md](docs/PRUEBAS-E2E.md).
+
 ### Recorrido visual
 
 1. Abrir la portada, buscar una especialidad y entrar en un profesional.

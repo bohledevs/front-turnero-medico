@@ -1,0 +1,171 @@
+name: E2E con el back real
+
+# Levanta MySQL 8.4, el back (giancarlobk/tpoAPIsTurnera) y el front compilado,
+# y corre las pruebas de Playwright en paralelo. Ver docs/PRUEBAS-E2E.md.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      back_ref:
+        description: Rama o commit del back (vacío = la rama del mismo nombre, o main)
+        default: ""
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Pruebas end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: turnera_e2e
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      E2E_BASE_URL: http://localhost:4173
+      E2E_ADMIN_EMAIL: admin.e2e@turnera.test
+      E2E_ADMIN_PASSWORD: ClaveAdminE2E2026
+    steps:
+      - uses: actions/checkout@v4
+
+      # Si el back tiene una rama con el mismo nombre que esta, se prueba contra
+      # esa (cambios coordinados en los dos repos); si no, contra main.
+      - name: Elegir la rama del back
+        id: back
+        env:
+          PEDIDA: ${{ inputs.back_ref }}
+          RAMA: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [ -n "$PEDIDA" ]; then
+            REF="$PEDIDA"
+          elif git ls-remote --exit-code --heads https://github.com/giancarlobk/tpoAPIsTurnera.git "$RAMA" > /dev/null; then
+            REF="$RAMA"
+          else
+            REF=main
+          fi
+          echo "Back: $REF" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Traer el back
+        uses: actions/checkout@v4
+        with:
+          repository: giancarlobk/tpoAPIsTurnera
+          ref: ${{ steps.back.outputs.ref }}
+          path: back
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: back/pom.xml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # El back compila en segundo plano mientras se instala y compila el front.
+      - name: Compilar el back (en segundo plano)
+        run: |
+          cd back
+          chmod +x mvnw
+          (./mvnw -B -q -DskipTests package > ../back-build.log 2>&1; echo $? > ../back-build.exit) &
+
+      - name: Instalar dependencias del front
+        run: npm ci
+
+      - name: Cache de los navegadores de Playwright
+        id: cache-playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Instalar Chromium
+        run: |
+          if [ "${{ steps.cache-playwright.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Compilar el front (modo API)
+        run: npm run build
+
+      - name: Esperar la compilación del back
+        run: |
+          for i in $(seq 1 600); do
+            [ -f back-build.exit ] && break
+            sleep 1
+          done
+          tail -40 back-build.log
+          test "$(cat back-build.exit)" = "0"
+
+      - name: Levantar el back y el front
+        env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/turnera_e2e?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+          SPRING_DATASOURCE_USERNAME: root
+          SPRING_DATASOURCE_PASSWORD: root
+          SPRING_JPA_SHOW_SQL: "false"
+          TURNERA_BOOTSTRAP_ADMIN_ENABLED: "true"
+          TURNERA_BOOTSTRAP_ADMIN_DNI: "20123456"
+          TURNERA_BOOTSTRAP_ADMIN_NOMBRE: Ada
+          TURNERA_BOOTSTRAP_ADMIN_APELLIDO: Administradora
+          TURNERA_BOOTSTRAP_ADMIN_EMAIL: ${{ env.E2E_ADMIN_EMAIL }}
+          TURNERA_BOOTSTRAP_ADMIN_PASSWORD: ${{ env.E2E_ADMIN_PASSWORD }}
+          # Las pruebas usan http://localhost: la cookie de sesión no se marca Secure.
+          TURNERA_SESION_COOKIE_SECURE: "false"
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 32)"
+          JAR="$(ls back/target/*.jar | head -1)"
+          nohup java -jar "$JAR" > back.log 2>&1 &
+          BACK_PID=$!
+          API_TARGET=http://localhost:8080 nohup npx vite preview --port 4173 --strictPort > front.log 2>&1 &
+          for i in $(seq 1 180); do
+            if curl -sf --max-time 5 http://localhost:4173/api/especialidades > /dev/null; then
+              echo "Back y front listos en ${i}s"
+              exit 0
+            fi
+            # Si el back se cayó al arrancar, no tiene sentido seguir esperando.
+            kill -0 "$BACK_PID" 2>/dev/null || break
+            sleep 1
+          done
+          tail -100 back.log
+          tail -20 front.log
+          exit 1
+
+      - name: Pruebas end to end (en paralelo)
+        run: npx playwright test
+
+      # Ninguna prueba debería provocar un 500: cualquier "Error inesperado" es un bug.
+      - name: El back no registró errores inesperados
+        run: |
+          if grep -n -A3 "Error inesperado" back.log; then
+            exit 1
+          fi
+
+      - name: Log del back
+        if: failure()
+        run: tail -200 back.log
+
+      - name: Guardar el reporte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-playwright
+          path: playwright-report
+          retention-days: 14
