@@ -1,76 +1,50 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { api } from "../../services/api.js";
+import { esPedidoVigente, llamarApi } from "../errores.js";
 
-function toError(error) {
-  return {
-    message: error?.message || "No se pudo completar la operación.",
-    status: error?.status || 0,
-    fieldErrors: error?.fieldErrors || {},
-  };
-}
+// Slice de turnos: disponibilidad de un médico, reserva, listado de "Mis turnos" / "Agenda",
+// cambios de estado y sobreturnos. Los filtros del listado viven en filtrosTurnosSlice.
 
+// GET /api/turnos/disponibles?doctorId&fecha
 export const consultarDisponibilidad = createAsyncThunk(
   "turnos/consultarDisponibilidad",
-  async (filtros, { signal, rejectWithValue }) => {
-    try {
-      return await api.availability(filtros, signal);
-    } catch (error) {
-      return rejectWithValue(toError(error));
-    }
-  },
+  llamarApi((filtros, signal) => api.availability(filtros, signal)),
 );
 
+// POST /api/turnos/reservar
 export const reservarTurno = createAsyncThunk(
   "turnos/reservar",
-  async (datos, { rejectWithValue }) => {
-    try {
-      return await api.reserve(datos);
-    } catch (error) {
-      return rejectWithValue(toError(error));
-    }
-  },
+  llamarApi((datos) => api.reserve(datos)),
 );
 
+// GET /api/turnos con filtros, orden y paginación.
 export const listarTurnos = createAsyncThunk(
   "turnos/listar",
-  async (filtros, { signal, rejectWithValue }) => {
-    try {
-      return await api.appointments(filtros, signal);
-    } catch (error) {
-      return rejectWithValue(toError(error));
-    }
-  },
+  llamarApi((filtros, signal) => api.appointments(filtros, signal)),
 );
 
+// PATCH /api/turnos/{id}/estado
 export const cambiarEstadoTurno = createAsyncThunk(
   "turnos/cambiarEstado",
-  async ({ id, datos }, { rejectWithValue }) => {
-    try {
-      return await api.changeStatus(id, datos);
-    } catch (error) {
-      return rejectWithValue(toError(error));
-    }
-  },
+  llamarApi(({ id, datos }) => api.changeStatus(id, datos)),
 );
 
+// POST /api/turnos/sobreturno
 export const crearSobreturno = createAsyncThunk(
   "turnos/crearSobreturno",
-  async (datos, { rejectWithValue }) => {
-    try {
-      return await api.extraAppointment(datos);
-    } catch (error) {
-      return rejectWithValue(toError(error));
-    }
-  },
+  llamarApi((datos) => api.extraAppointment(datos)),
 );
 
+// data y disponibilidad en null significan "todavía no se pidió" (ver doctoresSlice).
 const initialState = {
   data: null,
   loading: false,
   error: null,
-  disponibilidad: [],
+  requestId: null,
+  disponibilidad: null,
   disponibilidadLoading: false,
   disponibilidadError: null,
+  disponibilidadRequestId: null,
   reserva: null,
   reservaLoading: false,
   reservaError: null,
@@ -85,22 +59,32 @@ const turnosSlice = createSlice({
     limpiarErrorReserva: (state) => {
       state.reservaError = null;
     },
+    // Al cambiar de cuenta, el próximo usuario no ve los turnos del anterior.
+    limpiarTurnos: () => initialState,
   },
   extraReducers: (builder) => {
     builder
-      .addCase(consultarDisponibilidad.pending, (state) => {
+      // Disponibilidad: al cambiar de fecha rápido solo cuenta la última respuesta.
+      .addCase(consultarDisponibilidad.pending, (state, action) => {
         state.disponibilidadLoading = true;
         state.disponibilidadError = null;
+        state.disponibilidadRequestId = action.meta?.requestId ?? null;
       })
       .addCase(consultarDisponibilidad.fulfilled, (state, action) => {
+        if (!esPedidoVigente(state.disponibilidadRequestId, action)) return;
         state.disponibilidadLoading = false;
         state.disponibilidad = action.payload;
+        state.disponibilidadRequestId = null;
       })
       .addCase(consultarDisponibilidad.rejected, (state, action) => {
+        if (!esPedidoVigente(state.disponibilidadRequestId, action)) return;
         state.disponibilidadLoading = false;
+        state.disponibilidadRequestId = null;
+        if (action.meta?.aborted) return;
         state.disponibilidadError = action.payload || action.error;
       })
 
+      // Reserva: el horario reservado deja de figurar como libre.
       .addCase(reservarTurno.pending, (state) => {
         state.reservaLoading = true;
         state.reservaError = null;
@@ -108,28 +92,38 @@ const turnosSlice = createSlice({
       .addCase(reservarTurno.fulfilled, (state, action) => {
         state.reservaLoading = false;
         state.reserva = action.payload;
-        state.disponibilidad = state.disponibilidad.filter(
-          (slot) => slot.fechaHoraInicio !== action.payload.fechaHoraInicio,
-        );
+        if (state.disponibilidad) {
+          state.disponibilidad = state.disponibilidad.filter(
+            (slot) => slot.fechaHoraInicio !== action.payload.fechaHoraInicio,
+          );
+        }
       })
       .addCase(reservarTurno.rejected, (state, action) => {
         state.reservaLoading = false;
         state.reservaError = action.payload || action.error;
       })
 
-      .addCase(listarTurnos.pending, (state) => {
+      // Listado de turnos.
+      .addCase(listarTurnos.pending, (state, action) => {
         state.loading = true;
         state.error = null;
+        state.requestId = action.meta?.requestId ?? null;
       })
       .addCase(listarTurnos.fulfilled, (state, action) => {
+        if (!esPedidoVigente(state.requestId, action)) return;
         state.loading = false;
         state.data = action.payload;
+        state.requestId = null;
       })
       .addCase(listarTurnos.rejected, (state, action) => {
+        if (!esPedidoVigente(state.requestId, action)) return;
         state.loading = false;
+        state.requestId = null;
+        if (action.meta?.aborted) return;
         state.error = action.payload || action.error;
       })
 
+      // Cambio de estado: se actualiza el turno en el listado sin volver a pedirlo.
       .addCase(cambiarEstadoTurno.pending, (state) => {
         state.operacionLoading = true;
         state.operacionError = null;
@@ -147,6 +141,7 @@ const turnosSlice = createSlice({
         state.operacionError = action.payload || action.error;
       })
 
+      // Sobreturno.
       .addCase(crearSobreturno.pending, (state) => {
         state.operacionLoading = true;
         state.operacionError = null;
@@ -161,14 +156,19 @@ const turnosSlice = createSlice({
   },
 });
 
-export const { limpiarErrorReserva } = turnosSlice.actions;
+export const { limpiarErrorReserva, limpiarTurnos } = turnosSlice.actions;
+
+const SIN_HORARIOS = [];
 
 export const selectTurnos = (state) => state.turnos.data;
-export const selectTurnosLoading = (state) => state.turnos.loading;
+export const selectTurnosLoading = (state) =>
+  state.turnos.loading || (state.turnos.data === null && !state.turnos.error);
 export const selectTurnosError = (state) => state.turnos.error;
-export const selectDisponibilidad = (state) => state.turnos.disponibilidad;
+export const selectDisponibilidad = (state) =>
+  state.turnos.disponibilidad ?? SIN_HORARIOS;
 export const selectDisponibilidadLoading = (state) =>
-  state.turnos.disponibilidadLoading;
+  state.turnos.disponibilidadLoading ||
+  (state.turnos.disponibilidad === null && !state.turnos.disponibilidadError);
 export const selectDisponibilidadError = (state) =>
   state.turnos.disponibilidadError;
 export const selectReservaLoading = (state) => state.turnos.reservaLoading;

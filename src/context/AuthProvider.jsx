@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { reiniciarFiltrosTurnos } from "../store/slices/filtrosTurnosSlice";
+import { limpiarTurnos } from "../store/slices/turnosSlice";
 import {
   cerrarSesion,
   selectEstadoSesion,
@@ -22,9 +23,10 @@ export function AuthProvider({ children }) {
   const duenio = duenioFavoritos(usuario);
 
   // Cuando cambia quién está logueado (ingreso, cierre o vencimiento de la sesión),
-  // los filtros de turnos vuelven a su valor inicial.
+  // los filtros de turnos vuelven a su valor inicial y se descartan los turnos ya cargados.
   useEffect(() => {
     dispatch(reiniciarFiltrosTurnos());
+    dispatch(limpiarTurnos());
   }, [dispatch, duenio]);
 
   // Y se cargan los favoritos de esa cuenta. Mientras se recupera la sesión después de un F5

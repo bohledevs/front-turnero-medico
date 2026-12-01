@@ -38,6 +38,19 @@ export const iniciarSesion = createAsyncThunk(
   },
 );
 
+// Alta de paciente (POST /api/auth/register). No inicia sesión: la pantalla lleva al ingreso.
+// dispatch(registrarPaciente(datos)).unwrap()
+export const registrarPaciente = createAsyncThunk(
+  "auth/registrarPaciente",
+  async (datos, { rejectWithValue }) => {
+    try {
+      return await api.register(datos);
+    } catch (error) {
+      return rejectWithValue(aError(error));
+    }
+  },
+);
+
 // Recupera la sesión desde la cookie. Si no hay sesión (401) o el backend no responde, queda anónima.
 export const restaurarSesion = createAsyncThunk(
   "auth/restaurarSesion",
