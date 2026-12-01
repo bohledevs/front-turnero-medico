@@ -1,12 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal } from "lucide-react";
-import { api } from "../services/api";
-import useResource from "../hooks/useResource";
+import { useDispatch, useSelector } from "react-redux";
 import DoctorCard from "../components/DoctorCard";
 import PageHeading from "../components/PageHeading";
 import Field from "../components/Field";
 import { EmptyState, Loading, ResourceError } from "../components/Feedback";
+import {
+  buscarDoctores,
+  selectDoctores,
+  selectDoctoresError,
+  selectDoctoresLoading,
+} from "../store/slices/doctoresSlice";
+import {
+  listarEspecialidades,
+  selectEspecialidades,
+  selectEspecialidadesError,
+} from "../store/slices/especialidadesSlice";
 export default function Professionals() {
   const [params, setParams] = useSearchParams();
   const specialty = params.get("especialidadId") || "";
@@ -15,16 +25,26 @@ export default function Professionals() {
   useEffect(() => {
     setDraft(name); // eslint-disable-line react-hooks/set-state-in-effect
   }, [name]);
-  const specialties = useResource(
-    useCallback((signal) => api.specialties(signal), []),
-  );
-  const doctors = useResource(
-    useCallback(
-      (signal) =>
-        api.doctors({ especialidadId: specialty, nombre: name }, signal),
-      [specialty, name],
-    ),
-  );
+  const dispatch = useDispatch();
+  const specialties = useSelector(selectEspecialidades);
+  const specialtiesError = useSelector(selectEspecialidadesError);
+  const doctors = useSelector(selectDoctores);
+  const doctorsLoading = useSelector(selectDoctoresLoading);
+  const doctorsError = useSelector(selectDoctoresError);
+  const reloadSpecialties = () => dispatch(listarEspecialidades());
+  const reloadDoctors = () =>
+    dispatch(buscarDoctores({ especialidadId: specialty, nombre: name }));
+  useEffect(() => {
+    const pedido = dispatch(listarEspecialidades());
+    return () => pedido.abort();
+  }, [dispatch]);
+  // Cada búsqueda nueva cancela la anterior.
+  useEffect(() => {
+    const pedido = dispatch(
+      buscarDoctores({ especialidadId: specialty, nombre: name }),
+    );
+    return () => pedido.abort();
+  }, [dispatch, specialty, name]);
   function filter(key, value) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -63,7 +83,7 @@ export default function Professionals() {
               onChange={(event) => filter("especialidadId", event.target.value)}
             >
               <option value="">Todas las especialidades</option>
-              {specialties.data?.map((item) => (
+              {specialties.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.nombre}
                 </option>
@@ -84,11 +104,8 @@ export default function Professionals() {
               Limpiar filtros
             </button>
           </form>
-          {specialties.error && (
-            <ResourceError
-              error={specialties.error}
-              retry={specialties.reload}
-            />
+          {specialtiesError && (
+            <ResourceError error={specialtiesError} retry={reloadSpecialties} />
           )}
           <div className="help-note">
             <strong>A tu medida</strong>
@@ -101,20 +118,20 @@ export default function Professionals() {
         <section aria-label="Resultados de profesionales">
           <div className="results-heading">
             <h2>Profesionales disponibles</h2>
-            {!doctors.loading && doctors.data && (
+            {!doctorsLoading && !doctorsError && (
               <span>
-                {doctors.data.length} resultado
-                {doctors.data.length !== 1 ? "s" : ""}
+                {doctors.length} resultado
+                {doctors.length !== 1 ? "s" : ""}
               </span>
             )}
           </div>
-          {doctors.loading ? (
+          {doctorsLoading ? (
             <Loading />
-          ) : doctors.error ? (
-            <ResourceError error={doctors.error} retry={doctors.reload} />
-          ) : doctors.data?.length ? (
+          ) : doctorsError ? (
+            <ResourceError error={doctorsError} retry={reloadDoctors} />
+          ) : doctors.length ? (
             <div className="directory-grid">
-              {doctors.data.map((doctor) => (
+              {doctors.map((doctor) => (
                 <DoctorCard key={doctor.id} doctor={doctor} />
               ))}
             </div>

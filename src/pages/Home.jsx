@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -10,24 +10,45 @@ import {
   ShieldCheck,
   Stethoscope,
 } from "lucide-react";
-import { api } from "../services/api";
-import useResource from "../hooks/useResource";
+import { useDispatch, useSelector } from "react-redux";
 import { useAuth } from "../context/auth";
 import { fullName } from "../lib/domain";
 import DoctorCard from "../components/DoctorCard";
 import { EmptyState, Loading, ResourceError } from "../components/Feedback";
+import {
+  listarDoctores,
+  selectDoctores,
+  selectDoctoresError,
+  selectDoctoresLoading,
+} from "../store/slices/doctoresSlice";
+import {
+  listarEspecialidades,
+  selectEspecialidades,
+  selectEspecialidadesError,
+  selectEspecialidadesLoading,
+} from "../store/slices/especialidadesSlice";
 export default function Home() {
   const { user } = useAuth();
   const [specialty, setSpecialty] = useState("");
   const navigate = useNavigate();
-  const resource = useResource(
-    useCallback(
-      (signal) =>
-        Promise.all([api.specialties(signal), api.doctors({}, signal)]),
-      [],
-    ),
-  );
-  const [specialties = [], doctors = []] = resource.data || [];
+  const dispatch = useDispatch();
+  const specialties = useSelector(selectEspecialidades);
+  const doctors = useSelector(selectDoctores);
+  const specialtiesLoading = useSelector(selectEspecialidadesLoading);
+  const doctorsLoading = useSelector(selectDoctoresLoading);
+  const specialtiesError = useSelector(selectEspecialidadesError);
+  const doctorsError = useSelector(selectDoctoresError);
+  const loading = specialtiesLoading || doctorsLoading;
+  const error = specialtiesError || doctorsError;
+  // Pide especialidades y médicos; la función que devuelve cancela ambos pedidos.
+  const load = useCallback(() => {
+    const pedidos = [
+      dispatch(listarEspecialidades()),
+      dispatch(listarDoctores()),
+    ];
+    return () => pedidos.forEach((pedido) => pedido.abort());
+  }, [dispatch]);
+  useEffect(load, [load]);
   return (
     <div className="container home">
       {user && (
@@ -167,10 +188,10 @@ export default function Home() {
             Ver todos <ArrowUpRight size={18} />
           </Link>
         </div>
-        {resource.loading ? (
+        {loading ? (
           <Loading />
-        ) : resource.error ? (
-          <ResourceError error={resource.error} retry={resource.reload} />
+        ) : error ? (
+          <ResourceError error={error} retry={load} />
         ) : doctors.length ? (
           <div className="doctor-grid">
             {doctors.slice(0, 3).map((doctor) => (

@@ -1,7 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BadgeCheck, Plus, Stethoscope } from "lucide-react";
-import { api } from "../services/api";
-import useResource from "../hooks/useResource";
+import { useDispatch, useSelector } from "react-redux";
 import { fullName, passwordError } from "../lib/domain";
 import PageHeading from "../components/PageHeading";
 import Field from "../components/Field";
@@ -13,7 +12,22 @@ import {
   Loading,
   ResourceError,
 } from "../components/Feedback";
+import {
+  crearDoctor,
+  listarDoctores,
+  selectDoctores,
+  selectDoctoresError,
+  selectDoctoresLoading,
+} from "../store/slices/doctoresSlice";
+import {
+  crearEspecialidad,
+  listarEspecialidades,
+  selectEspecialidades,
+  selectEspecialidadesError,
+  selectEspecialidadesLoading,
+} from "../store/slices/especialidadesSlice";
 function CreateForm({ type, specialties, onClose, onSaved }) {
+  const dispatch = useDispatch();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   async function submit(event) {
@@ -26,7 +40,7 @@ function CreateForm({ type, specialties, onClose, onSaved }) {
         return;
       }
       const fotoUrl = values.fotoUrl?.trim();
-      
+
       if (fotoUrl && !/^https:\/\/[^ ]+$/i.test(fotoUrl)) {
         setError({
           message: "Ingresá una URL HTTPS válida para la fotografía.",
@@ -39,7 +53,7 @@ function CreateForm({ type, specialties, onClose, onSaved }) {
 
       values.especialidadId = Number(values.especialidadId);
       values.telefono = values.telefono || null;
-      
+
       // Campos adicionales del perfil profesional.
       values.fotoUrl = values.fotoUrl?.trim() || null;
       values.descripcion = values.descripcion?.trim() || null;
@@ -47,9 +61,9 @@ function CreateForm({ type, specialties, onClose, onSaved }) {
     setBusy(true);
     setError(null);
     try {
-      await (type === "doctor"
-        ? api.createDoctor(values)
-        : api.createSpecialty(values));
+      await dispatch(
+        type === "doctor" ? crearDoctor(values) : crearEspecialidad(values),
+      ).unwrap();
       onSaved();
     } catch (failure) {
       setError(failure);
@@ -137,7 +151,7 @@ function CreateForm({ type, specialties, onClose, onSaved }) {
                   </option>
                 ))}
               </Field>
-              
+
               <Field
                 label="URL de la fotografía (opcional)"
                 name="fotoUrl"
@@ -146,19 +160,18 @@ function CreateForm({ type, specialties, onClose, onSaved }) {
                 maxLength={500}
                 hint="Ingresá una URL HTTPS de una imagen."
                 error={errorFor("fotoUrl")}
-                />
-
-            <Field
-              as="textarea"
-              label="Descripción profesional (opcional)"
-              name="descripcion"
-              rows={4}
-              maxLength={1000}
-              placeholder="Experiencia, formación y áreas de atención..."
-              hint="Describí brevemente la trayectoria del profesional."
-              error={errorFor("descripcion")}
               />
 
+              <Field
+                as="textarea"
+                label="Descripción profesional (opcional)"
+                name="descripcion"
+                rows={4}
+                maxLength={1000}
+                placeholder="Experiencia, formación y áreas de atención..."
+                hint="Describí brevemente la trayectoria del profesional."
+                error={errorFor("descripcion")}
+              />
             </>
           ) : (
             <Field
@@ -194,14 +207,24 @@ export default function Administration() {
   const [modal, setModal] = useState(null);
   const [doctorId, setDoctorId] = useState("");
   const [message, setMessage] = useState("");
-  const resource = useResource(
-    useCallback(
-      (signal) =>
-        Promise.all([api.doctors({}, signal), api.specialties(signal)]),
-      [],
-    ),
-  );
-  const [doctors = [], specialties = []] = resource.data || [];
+  const dispatch = useDispatch();
+  const doctors = useSelector(selectDoctores);
+  const specialties = useSelector(selectEspecialidades);
+  const doctorsLoading = useSelector(selectDoctoresLoading);
+  const specialtiesLoading = useSelector(selectEspecialidadesLoading);
+  const doctorsError = useSelector(selectDoctoresError);
+  const specialtiesError = useSelector(selectEspecialidadesError);
+  const loading = doctorsLoading || specialtiesLoading;
+  const error = doctorsError || specialtiesError;
+  // Pide médicos y especialidades; la función que devuelve cancela ambos pedidos.
+  const load = useCallback(() => {
+    const pedidos = [
+      dispatch(listarDoctores()),
+      dispatch(listarEspecialidades()),
+    ];
+    return () => pedidos.forEach((pedido) => pedido.abort());
+  }, [dispatch]);
+  useEffect(load, [load]);
   return (
     <div className="container page">
       <PageHeading
@@ -229,10 +252,10 @@ export default function Administration() {
           </button>
         ))}
       </div>
-      {resource.loading ? (
+      {loading ? (
         <Loading />
-      ) : resource.error ? (
-        <ResourceError error={resource.error} retry={resource.reload} />
+      ) : error ? (
+        <ResourceError error={error} retry={load} />
       ) : (
         <section className="admin-panel">
           <div className="section-heading">
@@ -352,7 +375,7 @@ export default function Administration() {
           onSaved={() => {
             setModal(null);
             setMessage("El registro se creó correctamente.");
-            resource.reload();
+            load();
           }}
         />
       )}

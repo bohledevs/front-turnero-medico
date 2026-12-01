@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useDispatch } from "react-redux";
 import { Plus, Trash2 } from "lucide-react";
-import { api } from "../services/api";
+import { reemplazarAgendaDoctor } from "../store/slices/doctoresSlice";
 import { DAYS, validateSchedule } from "../lib/domain";
 import Field from "./Field";
 import { Alert } from "./Feedback";
@@ -12,6 +13,7 @@ const newRow = () => ({
   duracionTurnoMinutos: 30,
 });
 export default function ScheduleEditor({ doctorId }) {
+  const dispatch = useDispatch();
   const [rows, setRows] = useState([newRow()]);
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState(null);
@@ -36,15 +38,17 @@ export default function ScheduleEditor({ doctorId }) {
     setError(null);
     setSaved(false);
     try {
-      await api.replaceSchedule(
-        doctorId,
-        rows.map(({ key: _key, ...row }) => ({
-          ...row,
-          horaInicio: row.horaInicio + ":00",
-          horaFin: row.horaFin + ":00",
-          duracionTurnoMinutos: Number(row.duracionTurnoMinutos),
-        })),
-      );
+      await dispatch(
+        reemplazarAgendaDoctor({
+          doctorId,
+          horarios: rows.map(({ key: _key, ...row }) => ({
+            ...row,
+            horaInicio: row.horaInicio + ":00",
+            horaFin: row.horaFin + ":00",
+            duracionTurnoMinutos: Number(row.duracionTurnoMinutos),
+          })),
+        }),
+      ).unwrap();
       setSaved(true);
       setAccepted(false);
     } catch (failure) {

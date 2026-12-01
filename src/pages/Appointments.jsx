@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -11,8 +11,6 @@ import {
   Plus,
 } from "lucide-react";
 import { useAuth } from "../context/auth";
-import { api } from "../services/api";
-import useResource from "../hooks/useResource";
 import {
   STATUS,
   addDays,
@@ -42,6 +40,17 @@ import {
   limpiarFiltros,
   selectFiltrosTurnos,
 } from "../store/slices/filtrosTurnosSlice";
+import {
+  listarDoctores,
+  selectDoctores,
+  selectDoctoresError,
+} from "../store/slices/doctoresSlice";
+import {
+  listarTurnos,
+  selectTurnos,
+  selectTurnosError,
+  selectTurnosLoading,
+} from "../store/slices/turnosSlice";
 const actionLabels = {
   CONFIRMADO: "Confirmar",
   ATENDIDO: "Marcar atendido",
@@ -64,40 +73,45 @@ export default function Appointments({ staff = false }) {
       ? "Tu turno se reservó correctamente. Podés verlo a continuación."
       : "",
   );
-  const doctors = useResource(
-    useCallback((signal) => api.doctors({}, signal), []),
+  // Médicos y turnos vienen del store; los thunks hacen los pedidos a la API.
+  const doctors = useSelector(selectDoctores);
+  const doctorsError = useSelector(selectDoctoresError);
+  const data = useSelector(selectTurnos);
+  const turnosLoading = useSelector(selectTurnosLoading);
+  const turnosError = useSelector(selectTurnosError);
+  const filtrosApi = useMemo(
+    () => ({
+      page,
+      size: 8,
+      estado: status,
+      doctorId,
+      fechaDesde: date
+        ? date + "T00:00:00"
+        : !staff && period === "upcoming"
+          ? nowLocal()
+          : undefined,
+      fechaHasta: date ? date + "T23:59:59" : undefined,
+      sort:
+        !staff && period === "all"
+          ? "fechaHoraInicio,desc"
+          : "fechaHoraInicio,asc",
+    }),
+    [page, status, doctorId, date, staff, period],
   );
-  const appointments = useResource(
-    useCallback(
-      (signal) =>
-        api.appointments(
-          {
-            page,
-            size: 8,
-            estado: status,
-            doctorId,
-            fechaDesde: date
-              ? date + "T00:00:00"
-              : !staff && period === "upcoming"
-                ? nowLocal()
-                : undefined,
-            fechaHasta: date ? date + "T23:59:59" : undefined,
-            sort:
-              !staff && period === "all"
-                ? "fechaHoraInicio,desc"
-                : "fechaHoraInicio,asc",
-          },
-          signal,
-        ),
-      [page, status, doctorId, date, staff, period],
-    ),
-  );
-  const data = appointments.data;
+  useEffect(() => {
+    const pedido = dispatch(listarDoctores());
+    return () => pedido.abort();
+  }, [dispatch]);
+  // Al cambiar un filtro se cancela el pedido anterior: no puede pisar al nuevo.
+  useEffect(() => {
+    const pedido = dispatch(listarTurnos(filtrosApi));
+    return () => pedido.abort();
+  }, [dispatch, filtrosApi]);
   function saved(text) {
     setAction(null);
     setExtra(false);
     setMessage(text);
-    appointments.reload();
+    dispatch(listarTurnos(filtrosApi));
   }
   return (
     <div className="container page">
@@ -209,7 +223,7 @@ export default function Appointments({ staff = false }) {
             }
           >
             <option value="">Todos los profesionales</option>
-            {doctors.data?.map((doctor) => (
+            {doctors.map((doctor) => (
               <option key={doctor.id} value={doctor.id}>
                 {fullName(doctor)}
               </option>
@@ -225,8 +239,11 @@ export default function Appointments({ staff = false }) {
           </button>
         )}
       </div>
-      {doctors.error && (
-        <ResourceError error={doctors.error} retry={doctors.reload} />
+      {doctorsError && (
+        <ResourceError
+          error={doctorsError}
+          retry={() => dispatch(listarDoctores())}
+        />
       )}
       <section className="appointments-panel">
         <div className="results-heading">
@@ -238,18 +255,18 @@ export default function Appointments({ staff = false }) {
                 ? "Historial de turnos"
                 : "Tus consultas"}
           </h2>
-          {!appointments.loading && data && (
+          {!turnosLoading && data && (
             <span>
               {data.totalElements} turno{data.totalElements !== 1 ? "s" : ""}
             </span>
           )}
         </div>
-        {appointments.loading ? (
+        {turnosLoading ? (
           <Loading />
-        ) : appointments.error ? (
+        ) : turnosError ? (
           <ResourceError
-            error={appointments.error}
-            retry={appointments.reload}
+            error={turnosError}
+            retry={() => dispatch(listarTurnos(filtrosApi))}
           />
         ) : !data?.content?.length ? (
           <EmptyState
@@ -267,9 +284,7 @@ export default function Appointments({ staff = false }) {
         ) : (
           <div className="appointment-list">
             {data.content.map((turn) => {
-              const doctor = doctors.data?.find(
-                (item) => item.id === turn.doctor.id,
-              );
+              const doctor = doctors.find((item) => item.id === turn.doctor.id);
               const transitions = allowedTransitions(turn.estado, user.rol);
               return (
                 <article className="appointment-row" key={turn.id}>
@@ -332,7 +347,7 @@ export default function Appointments({ staff = false }) {
           <div className="pagination">
             <button
               className="button secondary small"
-              disabled={page === 0 || appointments.loading}
+              disabled={page === 0 || turnosLoading}
               onClick={() => dispatch(cambiarPagina(page - 1))}
             >
               <ArrowLeft size={16} />
@@ -343,7 +358,7 @@ export default function Appointments({ staff = false }) {
             </span>
             <button
               className="button secondary small"
-              disabled={page + 1 >= data.totalPages || appointments.loading}
+              disabled={page + 1 >= data.totalPages || turnosLoading}
               onClick={() => dispatch(cambiarPagina(page + 1))}
             >
               Siguiente
@@ -362,7 +377,7 @@ export default function Appointments({ staff = false }) {
       {extra && (
         <ExtraAppointment
           user={user}
-          doctors={doctors.data || []}
+          doctors={doctors}
           onClose={() => setExtra(false)}
           onSaved={() =>
             saved(
