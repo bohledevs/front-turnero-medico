@@ -34,6 +34,7 @@ test("agenda del médico: ve al paciente, confirma el turno y no puede marcarlo 
   const fila = page.locator(".appointment-row", {
     hasText: "Turno Nº " + turno.id,
   });
+  await expect(fila).toContainText(nombreCompleto(paciente));
   await expect(fila).toContainText("Paciente Nº " + paciente.id);
   await expect(fila.locator(".status")).toHaveText(/Reservado/);
 
@@ -80,6 +81,7 @@ test("sobreturno: el médico lo agrega con justificación y aparece en su agenda
 
   await page.getByLabel("Fecha", { exact: true }).fill(fecha);
   const fila = page.locator(".appointment-row", { hasText: "Sobreturno" });
+  await expect(fila).toContainText(nombreCompleto(paciente));
   await expect(fila).toContainText("Paciente Nº " + paciente.id);
   await expect(fila).toContainText("Control posoperatorio");
 });

@@ -7,7 +7,9 @@ const dataDirectory = new URL("../public/data/", import.meta.url);
 
 globalThis.fetch = async (path, { signal } = {}) => {
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  const file = await readFile(new URL(path.replace("/data/", ""), dataDirectory));
+  const file = await readFile(
+    new URL(path.replace("/data/", ""), dataDirectory),
+  );
   return new Response(file, {
     headers: { "Content-Type": "application/json" },
   });
@@ -24,9 +26,7 @@ function nextWeekday(weekday) {
       .formatToParts(new Date())
       .map(({ type, value }) => [type, value]),
   );
-  const date = new Date(
-    `${parts.year}-${parts.month}-${parts.day}T12:00:00Z`,
-  );
+  const date = new Date(`${parts.year}-${parts.month}-${parts.day}T12:00:00Z`);
   do {
     date.setUTCDate(date.getUTCDate() + 1);
   } while (date.getUTCDay() !== weekday);
@@ -65,10 +65,7 @@ test("fixtures estáticos conservan contratos y simulan recorridos de los tres r
   const specialties = await staticRequest("/especialidades");
   assert.equal(doctors.length, 3);
   assert.equal(specialties[0].nombre, "Clínica médica");
-  assert.deepEqual(
-    await staticRequest("/doctores?nombre=sin-resultados"),
-    [],
-  );
+  assert.deepEqual(await staticRequest("/doctores?nombre=sin-resultados"), []);
 
   const date = nextWeekday(4);
   const availability = await staticRequest(
@@ -120,6 +117,9 @@ test("fixtures estáticos conservan contratos y simulan recorridos de los tres r
     "id",
     "doctor",
     "paciente",
+    "doctorNombre",
+    "especialidad",
+    "pacienteNombre",
     "fechaHoraInicio",
     "fechaHoraFin",
     "estado",
@@ -127,6 +127,14 @@ test("fixtures estáticos conservan contratos y simulan recorridos de los tres r
     "justificacionSobreturned",
   ]);
   assert.equal(appointment.estado, "RESERVADO");
+  // Como el back, el turno trae los nombres: Mis turnos y la agenda no piden médicos aparte.
+  const doctor10 = doctors.find(({ id }) => id === 10);
+  assert.equal(
+    appointment.doctorNombre,
+    `${doctor10.nombre} ${doctor10.apellido}`,
+  );
+  assert.equal(appointment.especialidad, doctor10.especialidadNombre);
+  assert.ok(appointment.pacienteNombre);
   const updatedPage = await staticRequest("/turnos?size=8", {
     session: patientSession,
   });
@@ -140,6 +148,11 @@ test("fixtures estáticos conservan contratos y simulan recorridos de los tres r
     session: doctorSession,
   });
   assert.ok(doctorPage.content.every(({ doctor }) => doctor.id === 10));
+  assert.ok(
+    doctorPage.content.every(
+      ({ paciente, pacienteNombre }) => !paciente || pacienteNombre,
+    ),
+  );
 
   const adminSession = await staticRequest("/auth/login", {
     method: "POST",
@@ -161,18 +174,21 @@ test("fixtures estáticos conservan contratos y simulan recorridos de los tres r
     session: adminSession,
   });
   assert.equal(newDoctor.especialidadNombre, "Neurología");
-  const schedules = await staticRequest(`/admin/doctores/${newDoctor.id}/horarios`, {
-    method: "PUT",
-    body: [
-      {
-        diaSemana: "LUNES",
-        horaInicio: "09:00:00",
-        horaFin: "12:00:00",
-        duracionTurnoMinutos: 30,
-      },
-    ],
-    session: adminSession,
-  });
+  const schedules = await staticRequest(
+    `/admin/doctores/${newDoctor.id}/horarios`,
+    {
+      method: "PUT",
+      body: [
+        {
+          diaSemana: "LUNES",
+          horaInicio: "09:00:00",
+          horaFin: "12:00:00",
+          duracionTurnoMinutos: 30,
+        },
+      ],
+      session: adminSession,
+    },
+  );
   assert.deepEqual(schedules[0], {
     id: 1,
     diaSemana: "LUNES",
