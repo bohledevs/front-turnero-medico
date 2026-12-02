@@ -98,10 +98,14 @@ export default function Appointments({ staff = false }) {
     }),
     [page, status, doctorId, date, staff, period],
   );
+  // Los médicos solo hacen falta para los selects del administrador (filtro y sobreturno):
+  // los nombres de cada turno ya vienen en la respuesta de /api/turnos.
+  const needsDoctors = user.rol === "ADMIN";
   useEffect(() => {
+    if (!needsDoctors) return;
     const pedido = dispatch(listarDoctores());
     return () => pedido.abort();
-  }, [dispatch]);
+  }, [dispatch, needsDoctors]);
   // Al cambiar un filtro se cancela el pedido anterior: no puede pisar al nuevo.
   useEffect(() => {
     const pedido = dispatch(listarTurnos(filtrosApi));
@@ -239,7 +243,7 @@ export default function Appointments({ staff = false }) {
           </button>
         )}
       </div>
-      {doctorsError && (
+      {needsDoctors && doctorsError && (
         <ResourceError
           error={doctorsError}
           retry={() => dispatch(listarDoctores())}
@@ -284,7 +288,13 @@ export default function Appointments({ staff = false }) {
         ) : (
           <div className="appointment-list">
             {data.content.map((turn) => {
-              const doctor = doctors.find((item) => item.id === turn.doctor.id);
+              // Los nombres vienen en el turno (TurnoResponse): no hace falta cruzarlo con los médicos.
+              const doctorName =
+                turn.doctorNombre || "Profesional Nº " + turn.doctor.id;
+              const specialty = turn.especialidad || "Consulta médica";
+              const patientName = turn.paciente
+                ? turn.pacienteNombre || "Paciente Nº " + turn.paciente.id
+                : "Sin paciente";
               const transitions = allowedTransitions(turn.estado, user.rol);
               return (
                 <article className="appointment-row" key={turn.id}>
@@ -295,17 +305,15 @@ export default function Appointments({ staff = false }) {
                     </span>
                   </div>
                   <div className="appointment-person">
-                    <h3>
-                      {doctor
-                        ? fullName(doctor)
-                        : "Profesional Nº " + turn.doctor.id}
-                    </h3>
-                    <p>
-                      {doctor?.especialidadNombre || "Consulta médica"}
-                      {staff && " · Paciente Nº " + (turn.paciente?.id ?? "—")}
-                    </p>
+                    {/* En la agenda importa quién viene; en Mis turnos, con quién. */}
+                    <h3>{staff ? patientName : doctorName}</h3>
+                    <p>{staff ? doctorName + " · " + specialty : specialty}</p>
                     <small>
                       Hasta {formatTime(turn.fechaHoraFin)} · Turno Nº {turn.id}
+                      {/* El número de paciente se usa para cargar sobreturnos. */}
+                      {staff && turn.paciente
+                        ? " · Paciente Nº " + turn.paciente.id
+                        : ""}
                       {turn.esSobreturned ? " · Sobreturno" : ""}
                     </small>
                   </div>

@@ -97,7 +97,7 @@ async function loadState() {
           }),
         );
         data.schedules = {};
-        
+
         // Carritos temporales del modo de demostración.
         data.carritos = [];
 
@@ -132,7 +132,32 @@ function profile(data, session) {
 }
 
 function requireRole(user, ...roles) {
-  if (!roles.includes(user.rol)) fail("No tenés permiso para esta operación.", 403);
+  if (!roles.includes(user.rol))
+    fail("No tenés permiso para esta operación.", 403);
+}
+
+// Igual que TurnoResponse del back: además de los ids trae los nombres del médico,
+// su especialidad y el paciente, así las pantallas no piden esos recursos aparte.
+function turnoResponse(data, turno) {
+  const doctor = data.doctors.find(({ id }) => id === turno.doctor?.id);
+  const paciente = turno.paciente
+    ? data.patients.find(({ id }) => id === turno.paciente.id)
+    : null;
+  const nombre = (persona) =>
+    [persona?.nombre, persona?.apellido].filter(Boolean).join(" ") || null;
+  return {
+    id: turno.id,
+    doctor: turno.doctor,
+    paciente: turno.paciente ?? null,
+    doctorNombre: nombre(doctor),
+    especialidad: doctor?.especialidadNombre ?? null,
+    pacienteNombre: nombre(paciente),
+    fechaHoraInicio: turno.fechaHoraInicio,
+    fechaHoraFin: turno.fechaHoraFin,
+    estado: turno.estado,
+    esSobreturned: turno.esSobreturned,
+    justificacionSobreturned: turno.justificacionSobreturned,
+  };
 }
 
 function pageResponse(content, page, size, sortKey) {
@@ -185,7 +210,8 @@ function validatePatient(values) {
     fieldErrors.dni = "El DNI debe tener 7 u 8 dígitos numéricos.";
   }
   for (const field of ["nombre", "apellido", "email", "password"]) {
-    if (!values[field]?.trim()) fieldErrors[field] = "Este campo es obligatorio.";
+    if (!values[field]?.trim())
+      fieldErrors[field] = "Este campo es obligatorio.";
   }
   if (values.password?.length < 8) {
     fieldErrors.password = "La contraseña debe tener al menos 8 caracteres.";
@@ -286,158 +312,148 @@ async function resolveStaticRequest(
     });
     return patient;
   }
-  
-// ===== CARRITO DE TURNOS: MODO ESTÁTICO =====
 
-// GET /api/carrito
-if (route === "/carrito" && method === "GET") {
-  const user = profile(data, session);
-  requireRole(user, "PACIENTE");
+  // ===== CARRITO DE TURNOS: MODO ESTÁTICO =====
 
-  return data.carritos
-    .filter((cart) => cart.paciente.id === user.id)
-    .map((cart) => ({
-      ...cart,
-      items: [...cart.items],
-    }));
-}
+  // GET /api/carrito
+  if (route === "/carrito" && method === "GET") {
+    const user = profile(data, session);
+    requireRole(user, "PACIENTE");
 
-// POST /api/carrito/items
-if (route === "/carrito/items" && method === "POST") {
-  const user = profile(data, session);
-  requireRole(user, "PACIENTE");
-
-  const doctorId = Number(body?.doctor?.id);
-  const fechaHoraInicio = body?.fechaHoraInicio;
-
-  if (!Number.isInteger(doctorId) || doctorId <= 0 ||
-      typeof fechaHoraInicio !== "string") {
-    fail("Indicá un profesional y horario válidos.", 400);
+    return data.carritos
+      .filter((cart) => cart.paciente.id === user.id)
+      .map((cart) => ({
+        ...cart,
+        items: [...cart.items],
+      }));
   }
 
-  const doctor = data.doctors.find(
-    (item) => item.id === doctorId,
-  );
+  // POST /api/carrito/items
+  if (route === "/carrito/items" && method === "POST") {
+    const user = profile(data, session);
+    requireRole(user, "PACIENTE");
 
-  if (!doctor) {
-    fail("No encontramos al profesional indicado.", 404);
-  }
+    const doctorId = Number(body?.doctor?.id);
+    const fechaHoraInicio = body?.fechaHoraInicio;
 
-  if (fechaHoraInicio <= argentinaDateTime()) {
-    fail("El horario debe ser futuro.", 400);
-  }
+    if (
+      !Number.isInteger(doctorId) ||
+      doctorId <= 0 ||
+      typeof fechaHoraInicio !== "string"
+    ) {
+      fail("Indicá un profesional y horario válidos.", 400);
+    }
 
-  let carrito = data.carritos.find(
-    (item) => item.paciente.id === user.id,
-  );
+    const doctor = data.doctors.find((item) => item.id === doctorId);
 
-  // No admitir el mismo turno dos veces.
-  if (
-    carrito?.items.some(
-      (item) =>
-        item.doctor.id === doctorId &&
-        item.fechaHoraInicio === fechaHoraInicio,
-    )
-  ) {
-    fail("Este horario ya está en tu carrito.", 409);
-  }
+    if (!doctor) {
+      fail("No encontramos al profesional indicado.", 404);
+    }
 
-  // Reutilizar la disponibilidad simulada existente.
-  const disponibles = await staticRequest(
-    "/turnos/disponibles?" +
-      new URLSearchParams({
-        doctorId: String(doctorId),
-        fecha: fechaHoraInicio.slice(0, 10),
-      }),
-    { signal },
-  );
+    if (fechaHoraInicio <= argentinaDateTime()) {
+      fail("El horario debe ser futuro.", 400);
+    }
 
-  const horario = disponibles.find(
-    (slot) => slot.fechaHoraInicio === fechaHoraInicio,
-  );
+    let carrito = data.carritos.find((item) => item.paciente.id === user.id);
 
-  if (!horario) {
-    fail("El horario ya no está disponible.", 409);
-  }
+    // No admitir el mismo turno dos veces.
+    if (
+      carrito?.items.some(
+        (item) =>
+          item.doctor.id === doctorId &&
+          item.fechaHoraInicio === fechaHoraInicio,
+      )
+    ) {
+      fail("Este horario ya está en tu carrito.", 409);
+    }
 
-  // Crear el carrito solo al agregar el primer turno.
-  if (!carrito) {
-    carrito = {
-      id: data.nextIds.carrito++,
-      paciente: { id: user.id },
-      items: [],
+    // Reutilizar la disponibilidad simulada existente.
+    const disponibles = await staticRequest(
+      "/turnos/disponibles?" +
+        new URLSearchParams({
+          doctorId: String(doctorId),
+          fecha: fechaHoraInicio.slice(0, 10),
+        }),
+      { signal },
+    );
+
+    const horario = disponibles.find(
+      (slot) => slot.fechaHoraInicio === fechaHoraInicio,
+    );
+
+    if (!horario) {
+      fail("El horario ya no está disponible.", 409);
+    }
+
+    // Crear el carrito solo al agregar el primer turno.
+    if (!carrito) {
+      carrito = {
+        id: data.nextIds.carrito++,
+        paciente: { id: user.id },
+        items: [],
+      };
+
+      data.carritos.push(carrito);
+    }
+
+    carrito.items.push({
+      id: data.nextIds.itemCarrito++,
+      doctor: { id: doctorId },
+      fechaHoraInicio,
+      fechaHoraFin: horario.fechaHoraFin,
+    });
+
+    carrito.items.sort((a, b) =>
+      a.fechaHoraInicio.localeCompare(b.fechaHoraInicio),
+    );
+
+    return {
+      ...carrito,
+      items: [...carrito.items],
     };
-
-    data.carritos.push(carrito);
   }
 
-  carrito.items.push({
-    id: data.nextIds.itemCarrito++,
-    doctor: { id: doctorId },
-    fechaHoraInicio,
-    fechaHoraFin: horario.fechaHoraFin,
-  });
+  // DELETE /api/carrito/items/{itemId}
+  const carritoItemMatch = route.match(/^\/carrito\/items\/(\d+)$/);
 
-  carrito.items.sort((a, b) =>
-    a.fechaHoraInicio.localeCompare(b.fechaHoraInicio),
-  );
+  if (carritoItemMatch && method === "DELETE") {
+    const user = profile(data, session);
+    requireRole(user, "PACIENTE");
 
-  return {
-    ...carrito,
-    items: [...carrito.items],
-  };
-}
+    const itemId = Number(carritoItemMatch[1]);
 
-// DELETE /api/carrito/items/{itemId}
-const carritoItemMatch = route.match(
-  /^\/carrito\/items\/(\d+)$/,
-);
+    const carrito = data.carritos.find((cart) =>
+      cart.items.some((item) => item.id === itemId),
+    );
 
-if (carritoItemMatch && method === "DELETE") {
-  const user = profile(data, session);
-  requireRole(user, "PACIENTE");
+    if (!carrito) {
+      fail("No encontramos ese turno en el carrito.", 404);
+    }
 
-  const itemId = Number(carritoItemMatch[1]);
+    if (carrito.paciente.id !== user.id) {
+      fail("No tenés permiso para modificar este carrito.", 403);
+    }
 
-  const carrito = data.carritos.find((cart) =>
-    cart.items.some((item) => item.id === itemId),
-  );
+    carrito.items = carrito.items.filter((item) => item.id !== itemId);
 
-  if (!carrito) {
-    fail("No encontramos ese turno en el carrito.", 404);
+    return {
+      ...carrito,
+      items: [...carrito.items],
+    };
   }
 
-  if (carrito.paciente.id !== user.id) {
-    fail("No tenés permiso para modificar este carrito.", 403);
+  if (method === "GET" && /^\/doctores\/\d+$/.test(route)) {
+    const id = Number(route.split("/")[2]);
+
+    const doctor = data.doctors.find((item) => item.id === id);
+
+    if (!doctor) {
+      fail(`Médico con id ${id} no encontrado`, 404);
+    }
+
+    return doctor;
   }
 
-  carrito.items = carrito.items.filter(
-    (item) => item.id !== itemId,
-  );
-
-  return {
-    ...carrito,
-    items: [...carrito.items],
-  };
-}
-
-
-  
-if (method === "GET" && /^\/doctores\/\d+$/.test(route)) {
-  const id = Number(route.split("/")[2]);
-
-  const doctor = data.doctors.find(
-    (item) => item.id === id,
-  );
-
-  if (!doctor) {
-    fail(`Médico con id ${id} no encontrado`, 404);
-  }
-
-  return doctor;
-}
-
-  
   if (route === "/doctores" && method === "GET") {
     return data.doctors.filter(
       (doctor) =>
@@ -450,61 +466,46 @@ if (method === "GET" && /^\/doctores\/\d+$/.test(route)) {
     );
   }
 
-  
-if (method === "GET" && /^\/especialidades\/\d+$/.test(route)) {
-  const id = Number(route.split("/")[2]);
+  if (method === "GET" && /^\/especialidades\/\d+$/.test(route)) {
+    const id = Number(route.split("/")[2]);
 
-  const especialidad = data.specialties.find(
-    (item) => item.id === id,
-  );
+    const especialidad = data.specialties.find((item) => item.id === id);
 
-  if (!especialidad) {
-    fail(`Especialidad con id ${id} no encontrada`, 404);
+    if (!especialidad) {
+      fail(`Especialidad con id ${id} no encontrada`, 404);
+    }
+
+    return especialidad;
   }
 
-  return especialidad;
-}
-
-  
   if (route === "/especialidades" && method === "GET") {
     return data.specialties;
   }
 
+  if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
+    const user = profile(data, session);
 
-  
-if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
-  const user = profile(data, session);
+    requireRole(user, "PACIENTE", "MEDICO", "ADMIN");
 
-  requireRole(user, "PACIENTE", "MEDICO", "ADMIN");
+    const id = Number(route.split("/")[2]);
 
-  const id = Number(route.split("/")[2]);
+    const turno = data.appointments.content.find((item) => item.id === id);
 
-  const turno = data.appointments.content.find(
-    (item) => item.id === id,
-  );
+    if (!turno) {
+      fail(`Turno con id ${id} no encontrado`, 404);
+    }
 
-  if (!turno) {
-    fail(`Turno con id ${id} no encontrado`, 404);
+    if (user.rol === "PACIENTE" && turno.paciente?.id !== user.id) {
+      fail("No tiene permisos para esta operación", 403);
+    }
+
+    if (user.rol === "MEDICO" && turno.doctor?.id !== user.id) {
+      fail("No tiene permisos para esta operación", 403);
+    }
+
+    return turnoResponse(data, turno);
   }
 
-  if (
-    user.rol === "PACIENTE" &&
-    turno.paciente?.id !== user.id
-  ) {
-    fail("No tiene permisos para esta operación", 403);
-  }
-
-  if (
-    user.rol === "MEDICO" &&
-    turno.doctor?.id !== user.id
-  ) {
-    fail("No tiene permisos para esta operación", 403);
-  }
-
-  return turno;
-}
-
-  
   if (route === "/turnos/disponibles" && method === "GET") {
     const doctorId = Number(params.get("doctorId"));
     const date = params.get("fecha");
@@ -534,8 +535,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
             (appointment) =>
               appointment.fechaHoraInicio < slot.fechaHoraFin &&
               appointment.fechaHoraFin > slot.fechaHoraInicio,
-          ) &&
-          slot.fechaHoraInicio > argentinaDateTime(),
+          ) && slot.fechaHoraInicio > argentinaDateTime(),
       );
   }
   if (route === "/turnos" && method === "GET") {
@@ -548,9 +548,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
         ({ paciente }) => paciente?.id === user.id,
       );
     } else if (user.rol === "MEDICO") {
-      appointments = appointments.filter(
-        ({ doctor }) => doctor.id === user.id,
-      );
+      appointments = appointments.filter(({ doctor }) => doctor.id === user.id);
     }
     const sort = params.get("sort")?.split(",") || [];
     if (sort[0] === "fechaHoraInicio") {
@@ -561,7 +559,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       );
     }
     return pageResponse(
-      appointments,
+      appointments.map((turno) => turnoResponse(data, turno)),
       Math.max(0, Number(params.get("page") || 0)),
       Math.max(1, Number(params.get("size") || 10)),
       sort[0],
@@ -611,7 +609,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       justificacionSobreturned: null,
     };
     data.appointments.content.push(response);
-    return response;
+    return turnoResponse(data, response);
   }
   const statusMatch = route.match(/^\/turnos\/(\d+)\/estado$/);
   if (statusMatch && method === "PATCH") {
@@ -641,8 +639,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
     if (
       (user.rol === "PACIENTE" &&
         body.estadoDestino !== "CANCELADO_PACIENTE") ||
-      (user.rol === "MEDICO" &&
-        body.estadoDestino === "CANCELADO_PACIENTE")
+      (user.rol === "MEDICO" && body.estadoDestino === "CANCELADO_PACIENTE")
     ) {
       fail("No tenés permiso para esa transición de estado.", 403);
     }
@@ -655,15 +652,13 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       });
     }
     appointment.estado = body.estadoDestino;
-    return { ...appointment };
+    return turnoResponse(data, appointment);
   }
   if (route === "/turnos/sobreturno" && method === "POST") {
     const user = profile(data, session);
     requireRole(user, "MEDICO", "ADMIN");
     const doctorId = user.rol === "MEDICO" ? user.id : body.doctor?.id;
-    const patient = data.patients.find(
-      ({ id }) => id === body.paciente?.id,
-    );
+    const patient = data.patients.find(({ id }) => id === body.paciente?.id);
     if (!data.doctors.some(({ id }) => id === doctorId) || !patient) {
       fail("No encontramos al profesional o paciente indicado.", 404);
     }
@@ -677,7 +672,10 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       body.fechaHoraFin <= argentinaDateTime() ||
       body.fechaHoraFin <= body.fechaHoraInicio
     ) {
-      fail("El horario del sobreturno debe ser futuro y tener una duración válida.", 400);
+      fail(
+        "El horario del sobreturno debe ser futuro y tener una duración válida.",
+        400,
+      );
     }
     const conflicts = data.appointments.content.some(
       (appointment) =>
@@ -700,7 +698,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       justificacionSobreturned: body.justificacionSobreturned,
     };
     data.appointments.content.push(response);
-    return response;
+    return turnoResponse(data, response);
   }
   if (route === "/admin/especialidades" && method === "POST") {
     const user = profile(data, session);
@@ -725,7 +723,7 @@ if (method === "GET" && /^\/turnos\/\d+$/.test(route)) {
       ({ id }) => id === Number(body.especialidadId),
     );
     if (!specialty) fail("No encontramos esa especialidad.", 404);
-    
+
     const doctor = {
       id: data.nextIds.doctor++,
       nombre: body.nombre,

@@ -4,6 +4,7 @@ import {
   esperarStatus,
   horariosLibres,
   llamar,
+  nombreCompleto,
   registrarPaciente,
   reservar,
   sumarDias,
@@ -27,8 +28,13 @@ test("reserva: descuenta la disponibilidad y dos reservas simultáneas no ocupan
   ]);
   expect([a.status, b.status].sort()).toEqual([201, 409]);
   const turno = (a.status === 201 ? a : b).data;
+  const reservo = a.status === 201 ? paciente : otro;
   expect(turno).toMatchObject({
     doctor: { id: medico.id },
+    // El turno trae los nombres: el front no necesita pedir médicos ni pacientes aparte.
+    doctorNombre: nombreCompleto(medico),
+    especialidad: escenario.especialidad.nombre,
+    pacienteNombre: nombreCompleto(reservo),
     fechaHoraInicio: inicio,
     estado: "RESERVADO",
   });
