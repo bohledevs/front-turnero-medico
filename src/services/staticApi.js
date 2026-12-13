@@ -1,3 +1,8 @@
+import {
+  horariosSuperpuestos,
+  isValidDate,
+  isFuture,
+} from "../lib/domain.js";
 const DATA_FILES = {
   specialties: "/data/especialidades.json",
   doctors: "/data/doctores.json",
@@ -191,6 +196,128 @@ function pageResponse(content, page, size, sortKey) {
   };
 }
 
+
+// Obtener los horarios disponibles de un profesional.
+function horariosDisponiblesDemo(data, doctorId, fecha) {
+  const ocupados = data.appointments.content.filter(
+    (turno) =>
+      turno.doctor.id === doctorId &&
+      !["CANCELADO_PACIENTE", "CANCELADO_MEDICO"].includes(
+        turno.estado,
+      ),
+  );
+
+  return data.availability
+    .filter(
+      (slot) =>
+        slot.doctor.id === doctorId &&
+        dayOfWeek(slot.fechaHoraInicio) === dayOfWeek(fecha),
+    )
+    .map((slot) => ({
+      ...slot,
+      fechaHoraInicio: `${fecha}${slot.fechaHoraInicio.slice(10)}`,
+      fechaHoraFin: `${fecha}${slot.fechaHoraFin.slice(10)}`,
+    }))
+    .filter(
+      (slot) =>
+        isFuture(slot.fechaHoraInicio) &&
+        !ocupados.some((turno) =>
+          horariosSuperpuestos(turno, slot),
+        ),
+    );
+}
+
+// Validar que el paciente no tenga reservas superpuestas.
+function validarDisponibilidadPacienteDemo(
+  data,
+  pacienteId,
+  horario,
+) {
+  const conflicto = data.appointments.content.some(
+    (turno) =>
+      turno.paciente?.id === pacienteId &&
+      ["RESERVADO", "CONFIRMADO"].includes(turno.estado) &&
+      horariosSuperpuestos(turno, horario),
+  );
+
+  if (conflicto) {
+    fail(
+      "Ya existe otro turno del paciente que se superpone con el horario seleccionado.",
+      409,
+    );
+  }
+}
+
+// Validar la disponibilidad antes de realizar una reserva.
+function validarReservaDemo(
+  data,
+  pacienteId,
+  doctorId,
+  fechaHoraInicio,
+) {
+  if (
+    !Number.isInteger(doctorId) ||
+    doctorId <= 0 ||
+    typeof fechaHoraInicio !== "string" ||
+    !isValidDate(fechaHoraInicio.slice(0, 10)) ||
+    !fechaHoraInicio.includes("T")
+  ) {
+    fail("Indicá un profesional y horario válidos.", 400);
+  }
+
+  const doctor = data.doctors.find(
+    (item) => item.id === doctorId,
+  );
+
+  if (!doctor) {
+    fail("No encontramos al profesional indicado.", 404);
+  }
+
+  if (!isFuture(fechaHoraInicio)) {
+    fail("La fecha y hora del turno deben ser futuras.", 400);
+  }
+
+  const disponibles = horariosDisponiblesDemo(
+    data,
+    doctorId,
+    fechaHoraInicio.slice(0, 10),
+  );
+
+  const horario = disponibles.find(
+    (slot) => slot.fechaHoraInicio === fechaHoraInicio,
+  );
+
+  if (!horario) {
+    fail("El horario ya no está disponible.", 409);
+  }
+
+  validarDisponibilidadPacienteDemo(
+    data,
+    pacienteId,
+    horario,
+  );
+
+  return horario;
+}
+
+// Construir una reserva sin modificar todavía los datos.
+function construirReservaDemo(
+  pacienteId,
+  doctorId,
+  horario,
+) {
+  return {
+    doctor: { id: doctorId },
+    paciente: { id: pacienteId },
+    fechaHoraInicio: horario.fechaHoraInicio,
+    fechaHoraFin: horario.fechaHoraFin,
+    estado: "RESERVADO",
+    esSobreturned: false,
+    justificacionSobreturned: null,
+  };
+}
+
+
 function matchesAppointment(appointment, params) {
   const start = appointment.fechaHoraInicio;
   return (
@@ -328,6 +455,7 @@ async function resolveStaticRequest(
       }));
   }
 
+
   // POST /api/carrito/items
   if (route === "/carrito/items" && method === "POST") {
     const user = profile(data, session);
@@ -336,25 +464,16 @@ async function resolveStaticRequest(
     const doctorId = Number(body?.doctor?.id);
     const fechaHoraInicio = body?.fechaHoraInicio;
 
-    if (
-      !Number.isInteger(doctorId) ||
-      doctorId <= 0 ||
-      typeof fechaHoraInicio !== "string"
-    ) {
-      fail("Indicá un profesional y horario válidos.", 400);
-    }
+    const horario = validarReservaDemo(
+      data,
+      user.id,
+      doctorId,
+      fechaHoraInicio,
+    );
 
-    const doctor = data.doctors.find((item) => item.id === doctorId);
-
-    if (!doctor) {
-      fail("No encontramos al profesional indicado.", 404);
-    }
-
-    if (fechaHoraInicio <= argentinaDateTime()) {
-      fail("El horario debe ser futuro.", 400);
-    }
-
-    let carrito = data.carritos.find((item) => item.paciente.id === user.id);
+    let carrito = data.carritos.find(
+      (item) => item.paciente.id === user.id,
+    );
 
     // No admitir el mismo turno dos veces.
     if (
@@ -367,25 +486,19 @@ async function resolveStaticRequest(
       fail("Este horario ya está en tu carrito.", 409);
     }
 
-    // Reutilizar la disponibilidad simulada existente.
-    const disponibles = await staticRequest(
-      "/turnos/disponibles?" +
-        new URLSearchParams({
-          doctorId: String(doctorId),
-          fecha: fechaHoraInicio.slice(0, 10),
-        }),
-      { signal },
-    );
-
-    const horario = disponibles.find(
-      (slot) => slot.fechaHoraInicio === fechaHoraInicio,
-    );
-
-    if (!horario) {
-      fail("El horario ya no está disponible.", 409);
+    // No admitir turnos superpuestos.
+    if (
+      carrito?.items.some((item) =>
+        horariosSuperpuestos(item, horario),
+      )
+    ) {
+      fail(
+        "El horario seleccionado se superpone con otro turno de tu carrito.",
+        409,
+      );
     }
 
-    // Crear el carrito solo al agregar el primer turno.
+    // Crear el carrito solamente si todavía no existe.
     if (!carrito) {
       carrito = {
         id: data.nextIds.carrito++,
@@ -401,6 +514,7 @@ async function resolveStaticRequest(
       doctor: { id: doctorId },
       fechaHoraInicio,
       fechaHoraFin: horario.fechaHoraFin,
+      fechaAgregado: argentinaDateTime(),
     });
 
     carrito.items.sort((a, b) =>
@@ -413,6 +527,78 @@ async function resolveStaticRequest(
     };
   }
 
+  
+  // POST /api/carrito/confirmar
+  if (route === "/carrito/confirmar" && method === "POST") {
+    const user = profile(data, session);
+    requireRole(user, "PACIENTE");
+
+    const carrito = data.carritos.find(
+      (item) => item.paciente.id === user.id,
+    );
+
+    if (!carrito || carrito.items.length === 0) {
+      fail("El carrito está vacío.", 400);
+    }
+
+    const reservas = [];
+
+    // Validar todos los turnos antes de guardar cualquiera.
+    for (const item of carrito.items) {
+      const horario = validarReservaDemo(
+        data,
+        user.id,
+        item.doctor.id,
+        item.fechaHoraInicio,
+      );
+
+      // Verificar que no haya cambiado la duración.
+      if (horario.fechaHoraFin !== item.fechaHoraFin) {
+        fail(
+          "La duración de uno de los turnos cambió. Volvé a seleccionarlo.",
+          409,
+        );
+      }
+
+      // Verificar conflictos entre los turnos a confirmar.
+      if (
+        reservas.some((reserva) =>
+          horariosSuperpuestos(reserva, horario),
+        )
+      ) {
+        fail(
+          "Existen horarios superpuestos en tu carrito.",
+          409,
+        );
+      }
+
+      reservas.push(
+        construirReservaDemo(
+          user.id,
+          item.doctor.id,
+          horario,
+        ),
+      );
+    }
+
+    // Guardar solamente después de validar todos los turnos.
+    const nuevasReservas = reservas.map((reserva) => ({
+      ...reserva,
+      id: data.nextIds.appointment++,
+    }));
+
+    data.appointments.content.push(...nuevasReservas);
+
+    // Vaciar el carrito después de guardar las reservas.
+    carrito.items = [];
+
+    return {
+      ...carrito,
+      items: [],
+    };
+  }
+
+  
   // DELETE /api/carrito/items/{itemId}
   const carritoItemMatch = route.match(/^\/carrito\/items\/(\d+)$/);
 
@@ -509,34 +695,16 @@ async function resolveStaticRequest(
   if (route === "/turnos/disponibles" && method === "GET") {
     const doctorId = Number(params.get("doctorId"));
     const date = params.get("fecha");
-    if (!doctorId || !date) fail("Indicá profesional y fecha.", 400);
-    const booked = data.appointments.content.filter(
-      (appointment) =>
-        appointment.doctor.id === doctorId &&
-        appointment.fechaHoraInicio.startsWith(date) &&
-        !["CANCELADO_PACIENTE", "CANCELADO_MEDICO"].includes(
-          appointment.estado,
-        ),
+
+    if (!doctorId || !isValidDate(date)) {
+      fail("Indicá profesional y fecha.", 400);
+    }
+
+    return horariosDisponiblesDemo(
+      data,
+      doctorId,
+      date,
     );
-    return data.availability
-      .filter(
-        (slot) =>
-          slot.doctor.id === doctorId &&
-          dayOfWeek(slot.fechaHoraInicio) === dayOfWeek(date),
-      )
-      .map((slot) => ({
-        ...slot,
-        fechaHoraInicio: `${date}${slot.fechaHoraInicio.slice(10)}`,
-        fechaHoraFin: `${date}${slot.fechaHoraFin.slice(10)}`,
-      }))
-      .filter(
-        (slot) =>
-          !booked.some(
-            (appointment) =>
-              appointment.fechaHoraInicio < slot.fechaHoraFin &&
-              appointment.fechaHoraFin > slot.fechaHoraInicio,
-          ) && slot.fechaHoraInicio > argentinaDateTime(),
-      );
   }
   if (route === "/turnos" && method === "GET") {
     const user = profile(data, session);
@@ -565,52 +733,35 @@ async function resolveStaticRequest(
       sort[0],
     );
   }
+
   if (route === "/turnos/reservar" && method === "POST") {
     const user = profile(data, session);
     requireRole(user, "PACIENTE");
-    const { doctor, fechaHoraInicio } = body;
-    const slot = data.availability.find(
-      (item) =>
-        item.doctor.id === doctor?.id &&
-        item.fechaHoraInicio.slice(10) === fechaHoraInicio?.slice(10),
-    );
-    if (!slot || !fechaHoraInicio) {
-      fail("El horario seleccionado no está disponible.", 409);
-    }
-    const duration =
-      new Date(`2000-01-01T${slot.fechaHoraFin.slice(11)}Z`) -
-      new Date(`2000-01-01T${slot.fechaHoraInicio.slice(11)}Z`);
-    const fechaHoraFin = new Date(
-      new Date(`${fechaHoraInicio}Z`).getTime() + duration,
-    )
-      .toISOString()
-      .slice(0, 19);
-    const conflicts = data.appointments.content.some(
-      (appointment) =>
-        appointment.doctor.id === doctor.id &&
-        appointment.fechaHoraInicio < fechaHoraFin &&
-        appointment.fechaHoraFin > fechaHoraInicio &&
-        !["CANCELADO_PACIENTE", "CANCELADO_MEDICO"].includes(
-          appointment.estado,
-        ),
-    );
-    if (conflicts) fail("El horario seleccionado ya no está disponible.", 409);
-    if (fechaHoraInicio <= argentinaDateTime()) {
-      fail("La fecha y hora del turno deben ser futuras.", 400);
-    }
-    const response = {
-      id: data.nextIds.appointment++,
-      doctor: { id: doctor.id },
-      paciente: { id: user.id },
+
+    const doctorId = Number(body?.doctor?.id);
+    const fechaHoraInicio = body?.fechaHoraInicio;
+
+    const horario = validarReservaDemo(
+      data,
+      user.id,
+      doctorId,
       fechaHoraInicio,
-      fechaHoraFin,
-      estado: "RESERVADO",
-      esSobreturned: false,
-      justificacionSobreturned: null,
+    );
+
+    const response = {
+      ...construirReservaDemo(
+        user.id,
+        doctorId,
+        horario,
+      ),
+      id: data.nextIds.appointment++,
     };
+
     data.appointments.content.push(response);
+
     return turnoResponse(data, response);
   }
+
   const statusMatch = route.match(/^\/turnos\/(\d+)\/estado$/);
   if (statusMatch && method === "PATCH") {
     const user = profile(data, session);
@@ -687,6 +838,15 @@ async function resolveStaticRequest(
         ),
     );
     if (conflicts) fail("El horario del profesional ya está ocupado.", 409);
+        // Validar que el paciente no tenga otro turno superpuesto.
+    validarDisponibilidadPacienteDemo(
+      data,
+      patient.id,
+      {
+        fechaHoraInicio: body.fechaHoraInicio,
+        fechaHoraFin: body.fechaHoraFin,
+      },
+    );
     const response = {
       id: data.nextIds.appointment++,
       doctor: { id: doctorId },
