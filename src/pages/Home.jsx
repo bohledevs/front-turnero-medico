@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -38,8 +38,6 @@ export default function Home() {
   const doctorsLoading = useSelector(selectDoctoresLoading);
   const specialtiesError = useSelector(selectEspecialidadesError);
   const doctorsError = useSelector(selectDoctoresError);
-  const loading = specialtiesLoading || doctorsLoading;
-  const error = specialtiesError || doctorsError;
   // Pide especialidades y médicos; la función que devuelve cancela ambos pedidos.
   const load = useCallback(() => {
     const pedidos = [
@@ -49,6 +47,27 @@ export default function Home() {
     return () => pedidos.forEach((pedido) => pedido.abort());
   }, [dispatch]);
   useEffect(load, [load]);
+  const sortedDoctors = useMemo(() => {
+  return [...doctors].sort((a, b) => {
+    return (
+      a.apellido.localeCompare(b.apellido, "es-AR", {
+        sensitivity: "base",
+      }) ||
+      a.nombre.localeCompare(b.nombre, "es-AR", {
+        sensitivity: "base",
+      }) ||
+      a.id - b.id
+    );
+  });
+}, [doctors]);
+
+const sortedSpecialties = useMemo(() => {
+  return [...specialties].sort((a, b) =>
+    a.nombre.localeCompare(b.nombre, "es-AR", {
+      sensitivity: "base",
+    })
+  );
+}, [specialties]);
   return (
     <div className="container home">
       {user && (
@@ -95,11 +114,11 @@ export default function Home() {
               onChange={(event) => setSpecialty(event.target.value)}
             >
               <option value="">¿Qué especialidad buscás?</option>
-              {specialties.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.nombre}
-                </option>
-              ))}
+             {sortedSpecialties.map((item) => (
+  <option key={item.id} value={item.id}>
+    {item.nombre}
+  </option>
+))}
             </select>
             <button className="button" type="submit">
               Buscar turno <ArrowRight size={17} />
@@ -178,24 +197,99 @@ export default function Home() {
           </span>
         </div>
       </section>
-      <section className="home-doctors">
+
+      <section
+        className="home-specialties"
+        aria-labelledby="specialties-heading"
+      >
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">ESPECIALIDADES</span>
+
+            <h2 id="specialties-heading">
+              Encontrá la atención que necesitás.
+            </h2>
+
+            <p className="muted">
+              Elegí una especialidad para conocer sus profesionales.
+            </p>
+          </div>
+        </div>
+
+        {specialtiesLoading ? (
+          <Loading />
+        ) : specialtiesError ? (
+          <ResourceError
+            error={specialtiesError}
+            retry={load}
+          />
+        ) : sortedSpecialties.length === 0 ? (
+          <EmptyState title="No hay especialidades disponibles">
+            Las especialidades aparecerán cuando estén dadas de alta.
+          </EmptyState>
+        ) : (
+          <div className="specialty-grid">
+            {sortedSpecialties.map((item) => (
+              <Link
+                key={item.id}
+                to={`/profesionales?especialidadId=${item.id}`}
+                className="specialty-card"
+              >
+                <span className="specialty-icon">
+                  <Stethoscope size={23} />
+                </span>
+
+                <div className="specialty-content">
+                  <h3>{item.nombre}</h3>
+
+                  <p>
+                    {item.descripcion || "Consultar profesionales"}
+                  </p>
+                </div>
+
+                <ArrowRight size={18} />
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section
+        className="home-doctors"
+        aria-labelledby="doctors-heading"
+      >
         <div className="section-heading">
           <div>
             <span className="eyebrow">PROFESIONALES</span>
-            <h2>El cuidado empieza con una elección.</h2>
+
+            <h2 id="doctors-heading">
+              Nuestros profesionales
+            </h2>
+
+            <p className="muted">
+              Listado de médicos ordenado alfabéticamente por apellido.
+            </p>
           </div>
+
           <Link className="text-link" to="/profesionales">
-            Ver todos <ArrowUpRight size={18} />
+            Ver directorio <ArrowUpRight size={18} />
           </Link>
         </div>
-        {loading ? (
+
+        {doctorsLoading ? (
           <Loading />
-        ) : error ? (
-          <ResourceError error={error} retry={load} />
-        ) : doctors.length ? (
+        ) : doctorsError ? (
+          <ResourceError
+            error={doctorsError}
+            retry={load}
+          />
+        ) : sortedDoctors.length > 0 ? (
           <div className="doctor-grid">
-            {doctors.slice(0, 3).map((doctor) => (
-              <DoctorCard key={doctor.id} doctor={doctor} />
+            {sortedDoctors.map((doctor) => (
+              <DoctorCard
+                key={doctor.id}
+                doctor={doctor}
+              />
             ))}
           </div>
         ) : (
