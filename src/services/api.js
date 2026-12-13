@@ -238,6 +238,10 @@ export const api = {
     request(`/carrito/items/${itemId}`, {
       method: "DELETE",
     }),
+  confirmarCarrito: () =>
+  request("/carrito/confirmar", {
+    method: "POST",
+  }),
   appointmentById: (id, signal) =>
     request(`/turnos/${id}`, {signal,}),
 
