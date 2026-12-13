@@ -2834,4 +2834,24 @@ select {
     padding: 16px;
   }
 }
+/* Acciones de confirmación del carrito */
 
+.cart-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+/* Adaptación a dispositivos móviles */
+
+@media (max-width: 600px) {
+  .cart-actions {
+    flex-direction: column;
+  }
+
+  .cart-actions .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
