@@ -142,3 +142,29 @@ export function nowLocal() {
     parts.second
   );
 }
+
+// Detectar superposiciones totales o parciales entre turnos.
+export function horariosSuperpuestos(a, b) {
+  if (
+    !a?.fechaHoraInicio ||
+    !a?.fechaHoraFin ||
+    !b?.fechaHoraInicio ||
+    !b?.fechaHoraFin
+  ) {
+    return false;
+  }
+
+  const inicioA = asDate(a.fechaHoraInicio).getTime();
+  const finA = asDate(a.fechaHoraFin).getTime();
+
+  const inicioB = asDate(b.fechaHoraInicio).getTime();
+  const finB = asDate(b.fechaHoraFin).getTime();
+
+  // Descartar intervalos inválidos.
+  if (!(inicioA < finA && inicioB < finB)) {
+    return false;
+  }
+
+  return inicioA < finB && finA > inicioB;
+}
+
