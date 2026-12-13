@@ -68,11 +68,21 @@ export default function Appointments({ staff = false }) {
   const date = filtros.fecha ?? (staff ? today() : "");
   const [action, setAction] = useState(null);
   const [extra, setExtra] = useState(false);
-  const [message, setMessage] = useState(
-    location.state?.booked
+
+  const [message, setMessage] = useState(() => {
+    const cantidad = location.state?.bookedCount;
+
+    if (cantidad) {
+      return cantidad === 1
+        ? "Tu turno se reservó correctamente."
+        : `Tus ${cantidad} turnos se reservaron correctamente.`;
+  }
+
+    return location.state?.booked
       ? "Tu turno se reservó correctamente. Podés verlo a continuación."
-      : "",
-  );
+      : "";
+});
+
   // Médicos y turnos vienen del store; los thunks hacen los pedidos a la API.
   const doctors = useSelector(selectDoctores);
   const doctorsError = useSelector(selectDoctoresError);
