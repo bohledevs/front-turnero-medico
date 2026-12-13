@@ -63,14 +63,28 @@ export const quitarItemCarrito = createAsyncThunk(
     }
   },
 );
-
+// POST /api/carrito/confirmar
+export const confirmarCarrito = createAsyncThunk(
+  "carrito/confirmar",
+  async (_, { rejectWithValue }) => {
+    try {
+      return await api.confirmarCarrito();
+    } catch (error) {
+      return rejectWithValue(errorPayload(error));
+    }
+  },
+  {
+    condition: (_, { getState }) =>
+      getState().carrito.mutationStatus !== "loading",
+  },
+);
 const carritoSlice = createSlice({
   name: "carrito",
   initialState,
 
   reducers: {
     limpiarCarrito: () => ({ ...initialState }),
-    // El error de agregar o quitar es de la pantalla donde ocurrió.
+    // El error de agregar, quitar o confirmar es de la pantalla donde ocurrió.
     limpiarErrorCarrito: (state) => {
       state.mutationError = null;
     },
@@ -138,7 +152,35 @@ const carritoSlice = createSlice({
         state.mutationStatus = "succeeded";
         state.mutationRequestId = null;
       })
+      
       .addCase(quitarItemCarrito.rejected, (state, action) => {
+        if (state.mutationRequestId !== action.meta.requestId) return;
+
+        state.mutationStatus = "failed";
+        state.mutationError = action.payload?.message || action.error.message;
+        state.mutationRequestId = null;
+      })
+
+      // Confirmar todos los turnos del carrito.
+      .addCase(confirmarCarrito.pending, (state, action) => {
+        state.mutationStatus = "loading";
+        state.mutationError = null;
+        state.mutationRequestId = action.meta.requestId;
+      })
+
+      .addCase(confirmarCarrito.fulfilled, (state, action) => {
+        if (state.mutationRequestId !== action.meta.requestId) return;
+
+        state.carrito = action.payload;
+        state.status = "succeeded";
+        state.mutationStatus = "succeeded";
+        state.mutationError = null;
+        state.mutationRequestId = null;
+        state.requestId = null;
+        state.error = null;
+      })
+
+      .addCase(confirmarCarrito.rejected, (state, action) => {
         if (state.mutationRequestId !== action.meta.requestId) return;
 
         state.mutationStatus = "failed";
