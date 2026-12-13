@@ -129,10 +129,11 @@ jobs:
           TURNERA_BOOTSTRAP_ADMIN_PASSWORD: ${{ env.E2E_ADMIN_PASSWORD }}
           # Las pruebas usan http://localhost: la cookie de sesión no se marca Secure.
           TURNERA_SESION_COOKIE_SECURE: "false"
-run: |
-  export JWT_SECRET="$(openssl rand -base64 32)"
-  JAR="$(ls back/target/*.jar | head -1)"
-  nohup java -Duser.timezone=America/Argentina/Buenos_Aires -jar "$JAR" > back.log 2>&1 &
+
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 32)"
+          JAR="$(ls back/target/*.jar | head -1)"
+          nohup java -Duser.timezone=America/Argentina/Buenos_Aires -jar "$JAR" > back.log 2>&1 &
           BACK_PID=$!
           API_TARGET=http://localhost:8080 nohup npx vite preview --port 4173 --strictPort > front.log 2>&1 &
           for i in $(seq 1 180); do
@@ -140,13 +141,13 @@ run: |
               echo "Back y front listos en ${i}s"
               exit 0
             fi
-            # Si el back se cayó al arrancar, no tiene sentido seguir esperando.
             kill -0 "$BACK_PID" 2>/dev/null || break
             sleep 1
           done
           tail -100 back.log
           tail -20 front.log
           exit 1
+
 
       - name: Pruebas end to end (en paralelo)
         run: npx playwright test
