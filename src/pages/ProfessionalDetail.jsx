@@ -156,7 +156,16 @@ const superpuestoEnCarrito = Boolean(
       </div>
     );
   async function reserve() {
-    try {
+  if (
+    !selected ||
+    busy ||
+    superpuestoEnCarrito ||
+    carritoStatus !== "succeeded"
+  ) {
+    return;
+  }
+
+  try {
       const appointment = await dispatch(
         reservarTurno({
           doctor: { id: doctor.id },
@@ -448,10 +457,19 @@ async function agregarAlCarrito() {
         : "Agregar al carrito"}
 </button>
 
-            <button className="button" onClick={reserve} disabled={busy}>
-              {reserving ? "Reservando…" : "Confirmar reserva"}
-              <Check size={17} />
-            </button>
+           <button
+  type="button"
+  className="button"
+  onClick={reserve}
+  disabled={
+    busy ||
+    superpuestoEnCarrito ||
+    carritoStatus !== "succeeded"
+  }
+>
+  {reserving ? "Reservando…" : "Confirmar reserva"}
+  <Check size={17} />
+</button>
           </div>
         </Modal>
       )}
