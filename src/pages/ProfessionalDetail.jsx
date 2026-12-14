@@ -26,6 +26,7 @@ import {
   initials,
   isValidDate,
   today,
+  horariosSuperpuestos,
 } from "../lib/domain";
 import {
   Alert,
@@ -119,6 +120,13 @@ export default function ProfessionalDetail() {
     setCartError(null);
   };
   const enCarrito = turnoEstaEnCarrito(carrito, id, selected?.fechaHoraInicio);
+  // Detectar conflictos con otros turnos del carrito.
+const superpuestoEnCarrito = Boolean(
+  selected &&
+    carrito?.items?.some((item) =>
+      horariosSuperpuestos(item, selected),
+    ),
+);
 
   if (doctorLoading || (!doctor && !doctorError))
     return (
@@ -148,7 +156,16 @@ export default function ProfessionalDetail() {
       </div>
     );
   async function reserve() {
-    try {
+  if (
+    !selected ||
+    busy ||
+    superpuestoEnCarrito ||
+    carritoStatus !== "succeeded"
+  ) {
+    return;
+  }
+
+  try {
       const appointment = await dispatch(
         reservarTurno({
           doctor: { id: doctor.id },
@@ -168,9 +185,18 @@ export default function ProfessionalDetail() {
     }
   }
   // Guarda el horario en el carrito sin reservarlo (POST /api/carrito/items).
-  async function agregarAlCarrito() {
-    if (!selected || enCarrito) return;
-    clearError();
+async function agregarAlCarrito() {
+  if (
+    !selected ||
+    enCarrito ||
+    superpuestoEnCarrito ||
+    busy ||
+    carritoStatus !== "succeeded"
+  ) {
+    return;
+  }
+
+  clearError();
     try {
       await dispatch(
         agregarItemCarrito({
@@ -387,6 +413,13 @@ export default function ProfessionalDetail() {
               Este horario ya está en tu carrito. Podés verlo desde Mi carrito.
             </Alert>
           )}
+          {superpuestoEnCarrito && !enCarrito && (
+  <Alert>
+    El horario seleccionado se superpone con otro turno
+    de tu carrito. Elegí otro horario o eliminá el turno
+    que genera el conflicto.
+  </Alert>
+)}
           {carritoStatus === "failed" && (
             <Alert>
               No pudimos consultar tu carrito. Entrá a Mi carrito para volver a
@@ -401,23 +434,42 @@ export default function ProfessionalDetail() {
             >
               Volver
             </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={agregarAlCarrito}
-              disabled={busy || enCarrito || carritoStatus !== "succeeded"}
-            >
-              <ShoppingCart size={17} />
-              {addingToCart
-                ? "Agregando…"
-                : enCarrito
-                  ? "Ya está en el carrito"
-                  : "Agregar al carrito"}
-            </button>
-            <button className="button" onClick={reserve} disabled={busy}>
-              {reserving ? "Reservando…" : "Confirmar reserva"}
-              <Check size={17} />
-            </button>
+
+<button
+  type="button"
+  className="button secondary"
+  onClick={agregarAlCarrito}
+  disabled={
+    busy ||
+    enCarrito ||
+    superpuestoEnCarrito ||
+    carritoStatus !== "succeeded"
+  }
+>
+  <ShoppingCart size={17} />
+
+  {addingToCart
+    ? "Agregando…"
+    : enCarrito
+      ? "Ya está en el carrito"
+      : superpuestoEnCarrito
+        ? "Horario superpuesto"
+        : "Agregar al carrito"}
+</button>
+
+           <button
+  type="button"
+  className="button"
+  onClick={reserve}
+  disabled={
+    busy ||
+    superpuestoEnCarrito ||
+    carritoStatus !== "succeeded"
+  }
+>
+  {reserving ? "Reservando…" : "Confirmar reserva"}
+  <Check size={17} />
+</button>
           </div>
         </Modal>
       )}

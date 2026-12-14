@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   CalendarDays,
@@ -13,6 +13,7 @@ import {
   cargarCarrito,
   limpiarErrorCarrito,
   quitarItemCarrito,
+  confirmarCarrito,
 } from "../store/slices/carritoSlice.js";
 import { listarDoctores, selectDoctores } from "../store/slices/doctoresSlice";
 
@@ -28,6 +29,7 @@ import {
 
 export default function Cart() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const [quitandoId, setQuitandoId] = useState(null);
 
   const { carrito, status, error, mutationStatus, mutationError } = useSelector(
@@ -46,6 +48,7 @@ export default function Cart() {
 
   // Eliminar un ítem y recibir el carrito actualizado.
   async function quitarTurno(itemId) {
+    if (mutationStatus === "loading") return;
     setQuitandoId(itemId);
 
     try {
@@ -61,6 +64,30 @@ export default function Cart() {
     dispatch(cargarCarrito());
   }
 
+  async function confirmarTurnos() {
+  if (
+    items.length === 0 ||
+    mutationStatus === "loading"
+  ) {
+    return;
+  }
+
+  const cantidad = items.length;
+
+  try {
+    await dispatch(confirmarCarrito()).unwrap();
+
+    navigate("/mis-turnos", {
+      replace: true,
+      state: {
+        bookedCount: cantidad,
+      },
+    });
+  } catch {
+    // El mensaje de error queda guardado en mutationError.
+    // El carrito se conserva si la confirmación falla.
+  }
+}
   return (
     <div className="container page cart-page">
       <Link to="/profesionales" className="back-link">
@@ -162,24 +189,51 @@ export default function Cart() {
             })}
           </div>
 
+
           <div className="cart-notice">
             <strong>Importante sobre tus horarios</strong>
+
             <p>
-              Agregar un turno al carrito no reserva el horario. Otro paciente
-              podría reservarlo antes que vos. La disponibilidad se verificará
-              nuevamente al realizar la reserva.
+              Agregar un turno al carrito no reserva el horario.
+              Otro paciente podría reservarlo antes que vos.
+              La disponibilidad se verificará nuevamente
+              al confirmar todos los turnos.
             </p>
 
             <p>
-              La confirmación conjunta del carrito todavía no está disponible.
-              Por ahora podés volver al perfil del médico para reservar
-              individualmente.
+              Si alguno de los horarios presenta un conflicto,
+              no se realizará ninguna reserva y los turnos
+              permanecerán en tu carrito.
             </p>
 
-            <Link to="/profesionales" className="button">
-              Seguir buscando profesionales
-            </Link>
+            <div className="cart-actions">
+              <button
+                type="button"
+                className="button"
+                disabled={
+                  mutationStatus === "loading" ||
+                  items.length === 0
+                }
+                onClick={confirmarTurnos}
+              >
+                <CalendarDays size={18} />
+
+                {mutationStatus === "loading" && quitandoId === null
+                  ? "Confirmando reservas…"
+                  : `Confirmar ${items.length} ${
+                      items.length === 1 ? "turno" : "turnos"
+                    }`}
+              </button>
+
+              <Link
+                to="/profesionales"
+                className="button secondary"
+              >
+                Seguir buscando profesionales
+              </Link>
+            </div>
           </div>
+
         </>
       )}
     </div>
